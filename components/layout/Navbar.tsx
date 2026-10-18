@@ -9,6 +9,7 @@ import { AdminLink } from "./AdminLink";
 import SearchPopup from "./SearchPopup";
 import { useRouter, usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { usePresence } from "@/components/ui/usePresence";
 
 const NAV_LINKS = [
   { href: "/", label: "Home" },
@@ -33,6 +34,9 @@ const ICON_BTN =
 
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Menu panel presence: the panel stays mounted through its exit transition
+  // so it lifts back under the navbar instead of vanishing (see usePresence).
+  const { mounted: menuMounted, shown: menuShown } = usePresence(mobileOpen);
   // Popup lives HERE (not inside the mobile menu) so closing the menu —
   // which unmounts the menu subtree — can never kill an open popup.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -112,7 +116,7 @@ export function Navbar() {
             </button>
           )}
           <Link href="/" prefetch className="flex items-center gap-1.5 sm:gap-2 group min-w-0">
-            <Image src="/logo.svg" alt="Student Hub Logo" width={64} height={64} className="w-8 h-8 rounded-full object-contain shrink-0" priority unoptimized />
+            <Image src="/logo.svg" alt="Student Hub Logo" width={64} height={64} className="w-8 h-8 rounded-full object-contain shrink-0" loading="eager" unoptimized />
             {/* text-base below sm: at ~320px viewports a text-xl nowrap wordmark
                 overflows into the search/hamburger buttons; min-w-0 + truncate
                 let it yield the last few pixels with an ellipsis instead of
@@ -159,12 +163,13 @@ export function Navbar() {
       </div>
 
       {/* Mobile Menu — fixed popup over the page (not in-flow, so it can't
-          push layout); tapping anywhere outside it closes it. */}
-      {mobileOpen && (
+          push layout); tapping anywhere outside it closes it. Mounted only
+          while open OR animating out. */}
+      {menuMounted && (
         <div className="md:hidden fixed inset-0 z-[100]">
           {/* Click-away catcher — transparent, sits behind the panel */}
           <div className="absolute inset-0" onClick={() => setMobileOpen(false)} />
-          <div className="absolute left-4 right-4 sm:left-6 sm:right-6 top-[6.25rem] max-h-[calc(100vh-9rem)] overflow-y-auto rounded-2xl border-2 border-ink bg-surface shadow-hard-lg dropdown-in">
+          <div data-shown={menuShown} className="panel-drop absolute left-4 right-4 sm:left-6 sm:right-6 top-[6.25rem] max-h-[calc(100vh-9rem)] overflow-y-auto rounded-2xl border-2 border-ink bg-surface shadow-hard-lg">
             {/* Profile identity — the very first thing in the menu (only when
                 signed in; guests get nothing here). */}
             <NavbarAuth mobile section="header" onClose={() => setMobileOpen(false)} />

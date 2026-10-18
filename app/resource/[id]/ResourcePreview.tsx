@@ -327,19 +327,17 @@ export default function ResourcePreview({
                 className="h-full w-full bg-black object-contain"
               />
             ) : isPDF ? (
-              // Inline themed reader: first page renders immediately and the
-              // whole document scrolls right here, like the image preview.
-              // pdf.js lazy-loads on first view; the expand button opens the
-              // same document in a fullscreen overlay with a toolbar.
-              //
-              // If a thumbnail was cached in the DB (from a previous visitor),
-              // show it immediately as a preview while pdf.js loads — this
-              // gives instant visual feedback for Drive-hosted PDFs on first
-              // load, instead of waiting for the Drive fetch + pdf.js init.
+              // Themed reader: first page renders immediately and the whole
+              // document scrolls right here. ONE instance serves both inline
+              // and fullscreen — the expand button flips `variant`, so the
+              // loaded document carries over (no second pdf.js load, no
+              // spinner). If a thumbnail was cached in the DB (from a
+              // previous visitor), show it immediately while pdf.js loads.
               <PdfViewer
                 resourceId={resourceId}
-                title={title}
-                variant="inline"
+                title={pdfOpen ? fileName : title}
+                variant={pdfOpen ? "fullscreen" : "inline"}
+                onClose={() => setPdfOpen(false)}
                 thumbnail={thumbnail}
                 fileUrl={fileUrl}
               />
@@ -428,18 +426,6 @@ export default function ResourcePreview({
           alt={title}
           title={title}
           onClose={() => setLightboxOpen(false)}
-        />
-      )}
-
-      {/* Themed PDF viewer, fullscreen overlay: same document, toolbar with
-          zoom + page navigation, Esc to close. */}
-      {pdfOpen && isPDF && (
-        <PdfViewer
-          resourceId={resourceId}
-          title={fileName}
-          variant="fullscreen"
-          onClose={() => setPdfOpen(false)}
-          fileUrl={fileUrl}
         />
       )}
     </>

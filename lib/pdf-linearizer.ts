@@ -24,13 +24,6 @@ import { driveUserContentDownloadUrl } from "@/lib/drive";
 
 // ---- pdf-lib linearization ----
 
-/** Size of the first "linearization chunk" we'll keep in cache.
- *  A linearized 15 MB PDF typically has its page-1 objects + xref trailer
- *  in the first 500 KB–2 MB. We cache 4 MB to be safe for big scans
- *  with heavy page-1 content (title page + lots of fonts/images on page 1). */
-const LINEARIZE_CACHE_MB = 4;
-const LINEARIZE_CACHE_BYTES = LINEARIZE_CACHE_MB * 1024 * 1024;
-
 /** Linearize a PDF byte buffer with pdf-lib.
  *
  * pdf-lib's `PDFDocument.load()` parses the whole document, and

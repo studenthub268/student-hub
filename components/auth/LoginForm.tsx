@@ -70,7 +70,7 @@ function PerkList() {
       {PERKS.map(({ icon: Icon, text }) => (
         <li key={text} className="flex items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-foreground/25 bg-surface/5">
-            <Icon className="w-5 h-5 text-accent" strokeWidth={2.5} />
+            <Icon className="w-5 h-5 text-accent-bright" strokeWidth={2.5} />
           </span>
           <span className="text-sm font-medium opacity-85">{text}</span>
         </li>
@@ -205,7 +205,11 @@ export function LoginForm() {
             <p className="text-3xl sm:text-5xl font-extrabold leading-[0.95] tracking-tight uppercase on-ink">
               <span className="whitespace-nowrap">Study smarter.</span>
               <br />
-              <span className="text-accent whitespace-nowrap">Share more.</span>
+              {/* accent-bright: the deep accent is tuned for the paper
+                  background and collapses to 3.1:1 on this ink panel — the
+                  signup panel already used this brighter twin, so the two
+                  auth pages now match. */}
+              <span className="text-accent-bright whitespace-nowrap">Share more.</span>
             </p>
           </div>
 

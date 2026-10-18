@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Cookie } from "lucide-react";
+import { usePresence } from "@/components/ui/usePresence";
 
 const STORAGE_KEY = "sh-cookie-consent-v1";
 const CONSENT_EVENT = "sh-cookie-consent";
@@ -38,6 +39,9 @@ function getServerSnapshot() {
  */
 export function CookieConsent() {
   const consent = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  // Enter rising from below the fold, exit sinking back down along the same
+  // path — the node stays mounted through the exit (see usePresence).
+  const { mounted, shown } = usePresence(!consent, 350);
 
   const decide = (value: "accepted" | "declined") => {
     try {
@@ -46,7 +50,7 @@ export function CookieConsent() {
     window.dispatchEvent(new Event(CONSENT_EVENT));
   };
 
-  if (consent) return null;
+  if (!mounted) return null;
 
   return (
     <div
@@ -54,7 +58,7 @@ export function CookieConsent() {
       aria-label="Cookie notice"
       className="fixed inset-x-3 bottom-3 z-50 sm:inset-x-0 sm:bottom-4 sm:mx-auto sm:max-w-xl"
     >
-      <div className="cookie-card rounded-2xl border-2 border-ink bg-surface p-4 shadow-hard sm:flex sm:items-center sm:gap-4">
+      <div data-shown={shown} className="panel-rise rounded-2xl border-2 border-ink bg-surface p-4 shadow-hard sm:flex sm:items-center sm:gap-4">
         <div className="sm:flex sm:items-center sm:gap-3 sm:flex-1">
           <span
             className="mb-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-ink bg-accent/10 sm:mb-0"

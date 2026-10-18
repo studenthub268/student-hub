@@ -66,7 +66,7 @@ function PerkList() {
       {PERKS.map(({ icon: Icon, title, text }) => (
         <li key={title} className="flex items-start gap-3.5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-foreground/25 bg-surface/5">
-            <Icon className="w-5 h-5 text-accent" strokeWidth={2.5} />
+            <Icon className="w-5 h-5 text-accent-bright" strokeWidth={2.5} />
           </span>
           <span className="flex flex-col gap-0.5">
             <span className="text-sm font-bold on-ink">{title}</span>
@@ -167,7 +167,11 @@ export function SignupForm() {
         {/* Form side */}
         <div className="p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
           <div className="mb-7">
-            <h2 className="text-5xl sm:text-6xl font-extrabold tracking-tight">Create an account</h2>
+            {/* Same ladder as the login card (text-3xl → sm:text-5xl): the
+                old text-6xl set this longer heading on two oversized lines
+                in the same-width column and the two auth pages disagreed on
+                their heading scale. */}
+            <h2 className="text-3xl sm:text-5xl font-extrabold leading-none tracking-tight">Create an account</h2>
             {/* opacity-90: this panel tops out at 5.65:1, so secondary text
                 cannot dim further without falling under 4.5:1. */}
             <p className="text-sm sm:text-base opacity-90 font-medium tracking-wider mt-2">Join the student hub today</p>
@@ -260,7 +264,7 @@ export function SignupForm() {
             <p className="text-3xl sm:text-4xl font-bold leading-[0.95] tracking-[-0.02em] uppercase on-ink">
               <span className="whitespace-nowrap">Study smarter.</span>
               <br />
-              <span className="text-[#2DD4BF] whitespace-nowrap">Share more.</span>
+              <span className="text-accent-bright whitespace-nowrap">Share more.</span>
             </p>
           </div>
 

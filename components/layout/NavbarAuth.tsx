@@ -5,6 +5,7 @@ import Link from "next/link";
 import { signOut } from "next-auth/react";
 import { LogOut, LogIn, ChevronRight } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
+import { usePresence } from "@/components/ui/usePresence";
 
 interface NavbarAuthProps {
   mobile?: boolean;
@@ -117,6 +118,8 @@ export default function NavbarAuth({ mobile, onClose, section = "footer" }: Navb
   const [user, setUser] = useState<SessionUser | null | undefined>(cachedUser);
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  // Profile menu presence: drops in from the pill, lifts back on close.
+  const { mounted: menuMounted, shown: menuShown } = usePresence(showDropdown, 220);
 
   useEffect(() => {
     fetchSession().then((u) => {
@@ -198,7 +201,7 @@ export default function NavbarAuth({ mobile, onClose, section = "footer" }: Navb
     }
     return (
       <div className="border-t-2 border-ink">
-        <button onClick={handleSignOut} className="flex w-full items-center gap-3 px-5 py-3 text-sm font-bold text-red-600 hover:bg-red-50 transition-colors">
+        <button onClick={handleSignOut} className="flex w-full items-center gap-3 px-5 py-3 text-sm font-bold text-danger transition-colors hover:bg-danger/10">
           <LogOut className="h-4 w-4" aria-hidden /> Sign Out
         </button>
       </div>
@@ -213,8 +216,8 @@ export default function NavbarAuth({ mobile, onClose, section = "footer" }: Navb
             the row and squeeze the wordmark onto two lines. */}
         <span className="hidden xl:inline-block max-w-[160px] truncate align-middle">{user.name || user.email}</span>
       </button>
-      {showDropdown && (
-        <div className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border-2 border-ink bg-surface shadow-hard overflow-hidden z-[9999]">
+      {menuMounted && (
+        <div data-shown={menuShown} className="panel-drop absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border-2 border-ink bg-surface shadow-hard overflow-hidden z-[9999]">
           {/* The header IS the profile entry — tapping it opens /profile, so
               no separate "My Profile" row (the duplicate the user flagged).
               The only other action is Sign Out: every other destination
@@ -232,7 +235,7 @@ export default function NavbarAuth({ mobile, onClose, section = "footer" }: Navb
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-foreground/60 transition-transform group-hover:translate-x-0.5" aria-hidden />
           </Link>
-          <button onClick={handleSignOut} className="flex w-full items-center gap-3 px-5 py-3.5 text-sm font-bold text-red-600 hover:bg-red-50 transition-colors">
+          <button onClick={handleSignOut} className="flex w-full items-center gap-3 px-5 py-3.5 text-sm font-bold text-danger transition-colors hover:bg-danger/10">
             <LogOut className="h-4 w-4" aria-hidden /> Sign Out
           </button>
         </div>

@@ -10,14 +10,20 @@ import { isDriveHosted, DRIVE_ID_RE } from "@/lib/drive";
 import { getTypeConfig } from "@/lib/actions/type-config";
 import { BookOpen, GraduationCap, FileText, ClipboardList, File } from "lucide-react";
 
-function contributorIconFor(iconName: string) {
-  switch (iconName) {
-    case "BookOpen": return BookOpen;
-    case "GraduationCap": return GraduationCap;
-    case "FileText": return FileText;
-    case "ClipboardList": return ClipboardList;
-    default: return File;
-  }
+function contributorIcon(iconName: string) {
+  // Returns an ELEMENT, not a component: a component created during render
+  // resets its state every render (react-hooks/static-components).
+  const Icon =
+    iconName === "BookOpen"
+      ? BookOpen
+      : iconName === "GraduationCap"
+        ? GraduationCap
+        : iconName === "FileText"
+          ? FileText
+          : iconName === "ClipboardList"
+            ? ClipboardList
+            : File;
+  return <Icon size={18} strokeWidth={2} className="shrink-0 text-foreground" aria-hidden />;
 }
 import { ResourceCard } from "@/components/resources/ResourceCard";
 import ResourcePreview from "./ResourcePreview";
@@ -164,7 +170,7 @@ export default async function ResourceDetailPage({
   // Cached first-page thumbnail (base64 PNG data URL) for Drive-hosted PDFs.
   // Shown instantly before pdf.js loads — saves a Drive round-trip on first view.
   const thumbnail = resource.thumbnail ?? null;
-  const ContributorIcon = contributorIconFor(typeConfig.icon);
+  const contributorIconNode = contributorIcon(typeConfig.icon);
   const related = await queryRelated(id, resource.subject);
 
   // Drive-hosted resources render without the preview stage unless the
@@ -283,11 +289,9 @@ export default async function ResourceDetailPage({
               hasLikedInitially={hasLikedInitially}
               uploadedAt={new Date(resource.createdAt).toISOString()}
               uploader={uploaderName}
-              professor={resource.professor}
-              author={resource.author}
               contributorValue={contributorValue}
               contributorLabel={typeConfig.fieldLabel}
-              contributorIcon={<ContributorIcon size={18} strokeWidth={2} className="shrink-0 text-foreground" aria-hidden />}
+              contributorIcon={contributorIconNode}
               isOwner={isOwner}
               isSignedIn={Boolean(session?.user)}
             />

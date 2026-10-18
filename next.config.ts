@@ -159,13 +159,30 @@ export default {
         ],
       },
       {
-        source: "/(.*)\.(js|mjs|css|png|jpg|jpeg|gif|svg|ico|woff|woff2)",
-        headers: [
-          {
-            key: "Cache-Control",
-            value: "public, max-age=31536000, immutable",
-          },
-        ],
+        source: "/(.*).(js|mjs|css|png|jpg|jpeg|gif|svg|ico|woff|woff2)",
+        // PROD ONLY — a year of `immutable` is only safe when the URL is
+        // content-hashed (prod build output is). Dev/Turbopack chunk names
+        // are module-graph IDs that keep their name while their bytes change
+        // on every recompile, so `immutable` here let the browser pair
+        // year-old JS/CSS with freshly rendered HTML: hydration attribute
+        // mismatches (old chunk vs new SSR), dead click handlers after HMR,
+        // and pages that silently never hydrate. In dev no explicit
+        // Cache-Control is set, so Next’s own no-store dev default wins —
+        // every reload revalidates instead of replaying stale bytes.
+        headers:
+          process.env.NODE_ENV === "production"
+            ? [
+                {
+                  key: "Cache-Control",
+                  value: "public, max-age=31536000, immutable",
+                },
+              ]
+            : [
+                // Next rejects an empty rule entirely, and dev assets must
+                // never be heuristically cached — no-store forces every
+                // reload to revalidate against the live recompile.
+                { key: "Cache-Control", value: "no-store" },
+              ],
       },
       {
         // MUST come after the extension rule above: with multiple matching

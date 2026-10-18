@@ -34,9 +34,8 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { driveUserContentDownloadUrl } from "@/lib/drive";
 import { linearizePdf, fetchDrivePdfBytes } from "@/lib/pdf-linearizer";
-import { getCachedPdf, setCachedPdf, serveCachedRange, cachedBytes } from "@/lib/pdf-cache";
+import { getCachedPdf, setCachedPdf, serveCachedRange } from "@/lib/pdf-cache";
 
 // ---- validation ----
 
@@ -58,7 +57,6 @@ export async function GET(request: NextRequest) {
   }
 
   const rangeHeader = request.headers.get("range");
-  const acceptRanges = request.headers.get("accept-ranges");
 
   // ---- 1. Check cache first (fast path for repeats). ----
 
@@ -117,7 +115,6 @@ export async function GET(request: NextRequest) {
   }
 
   const originalBytes = fetchResult.bytes;
-  const contentType = fetchResult.contentType ?? "application/pdf";
 
   if (originalBytes.length < 1024) {
     // Too small to be a real PDF — probably an error page or empty file.

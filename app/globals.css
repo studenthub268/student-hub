@@ -37,6 +37,17 @@
      relied on being large. */
   --accent: #0b6f63;
   --accent-contrast: #f8f7f4;
+  /* Bright twins for INK surfaces. The deep teal/brick above are tuned for
+     the paper background — on near-black they collapse to ~3.1:1 and ~2.2:1
+     and read as murky (the login panel's "SHARE MORE." vs the signup
+     panel's hardcoded bright teal made the two auth pages look like
+     different products). These bright variants sit at 10.2:1 and 6.9:1 on
+     --ink, so accents on dark panels stay vivid AND legible. */
+  --accent-bright: #2dd4bf;
+  --danger-bright: #f87171;
+  /* Success text for light surfaces (verified links, confirmations) —
+     same role for green that --danger plays for red. 4.7:1 on the page. */
+  --success: #15803d;
   /* Destructive / "liked" red. Same treatment as the accent: the Tailwind
      default red-500 (#ef4444) is a hot, saturated surface — and light text on
      it only reaches 3.3:1, so the liked-state label and the confirm-dialog
@@ -56,7 +67,10 @@
   --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
   --color-accent-contrast: var(--accent-contrast);
+  --color-accent-bright: var(--accent-bright);
   --color-danger: var(--danger);
+  --color-danger-bright: var(--danger-bright);
+  --color-success: var(--success);
   --font-sans: var(--font-geist-sans), sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -179,23 +193,6 @@ html {
   }
 }
 
-/* ---- Cookie consent card ----
-   Slides up from its bottom anchor with the same fast-out ease as the
-   offline banner (killed by the prefers-reduced-motion clamp below). */
-.cookie-card {
-  animation: card-rise 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-@keyframes card-rise {
-  from {
-    transform: translateY(calc(100% + 1rem));
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
 /* ---- Type scale ----
    One ladder for the whole site; new markup picks the nearest rung instead
    of inventing a size. No arbitrary text-[13px]-style values anywhere.
@@ -294,37 +291,14 @@ html {
 
 /* ---- Motion system: subtle, GPU-composited, zero JS ----
    fade-up: entrance used on page sections and cards.
-   scale-in: dialogs and popovers (search popup, confirm dialog).
-   dropdown-in: mobile menu — drops from above so it reads as a floating panel
-     landing below the navbar, not scaling from the top edge.
    shimmer: skeleton loading state.
+   Dialogs/menus/banners use the transition-driven .scrim/.panel-* classes
+   below (they need EXIT animations, which keyframes on mount can't do).
    Respect users who prefer reduced motion. */
 @keyframes fade-up {
   from {
     opacity: 0;
     transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes scale-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes dropdown-in {
-  from {
-    opacity: 0;
-    transform: translateY(-12px);
   }
   to {
     opacity: 1;
@@ -345,8 +319,64 @@ html {
   animation: fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.scale-in {
-  animation: scale-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+/* ---- Overlay surfaces: symmetric enter AND exit ----
+   Enter and leave along the same path — a dialog that pops in animated but
+   vanishes on the next click reads as a glitch (spatial consistency). These
+   are transition-driven (not keyframes) for two reasons:  
+     1. exit animations work — the component only flips `data-shown` to
+        false and keeps the node mounted until the transition lands (see
+        components/ui/usePresence.ts);  
+     2. transitions animate FROM the current computed value, so closing
+        mid-open continues from where the panel actually is instead of
+        jumping to a keyframe's start.  
+   Driven by `data-shown="true|false"`; reduced-motion clamps them to
+   instant like every other transition. */
+.scrim {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.scrim[data-shown="true"] {
+  opacity: 1;
+}
+
+.panel-in {
+  opacity: 0;
+  transform: translateY(8px) scale(0.97);
+  transition:
+    opacity 0.24s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.panel-in[data-shown="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Menu panel: drops from under the navbar on open, lifts back to it on
+   close — the same path both ways. */
+.panel-drop {
+  opacity: 0;
+  transform: translateY(-12px);
+  transition:
+    opacity 0.24s ease,
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.panel-drop[data-shown="true"] {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Bottom-anchored card (cookie consent): rises from below the fold and
+   sinks back on dismiss. */
+.panel-rise {
+  opacity: 0;
+  transform: translateY(calc(100% + 1rem));
+  transition:
+    opacity 0.3s ease,
+    transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.panel-rise[data-shown="true"] {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 /* Premium skeleton: soft sweeping sheen instead of a flat pulse */
@@ -359,10 +389,6 @@ html {
   );
   background-size: 200% 100%;
   animation: shimmer 1.6s linear infinite;
-}
-
-.dropdown-in {
-  animation: dropdown-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 :root {
@@ -389,6 +415,23 @@ html {
 }
 .press:active {
   transform: scale(0.97);
+}
+
+/* ---- Pointer-down response (feedback on press, not on release) ----
+   An interface feels dead when nothing happens until the click event.
+   Every control now dips the instant it's pressed — 100ms ease-out, short
+   enough to feel attached to the finger. Written unlayered so it also
+   covers call sites that only define hover states (filter pills, sort
+   pills, footer/menu rows, cookie buttons...), and it overrides the
+   per-call `active:` utilities where those exist — same intent, one rule.
+   Skipped for disabled buttons (a press must not animate on a control
+   that refuses it) and under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active,
+  [role="button"]:active {
+    transform: scale(0.97);
+    transition: transform 100ms ease-out;
+  }
 }
 
 /* Staggered children: add .fade-up-stagger to a grid/container and each
@@ -430,10 +473,20 @@ html {
 @media (prefers-reduced-motion: reduce) {
   .fade-up,
   .fade-up-stagger > *,
-  .scale-in,
-  .dropdown-in,
   .shimmer {
     animation: none;
+  }
+  /* Infinite indicators are EXCLUDED from the blanket clamp below: running a
+     looping animation at 0.01ms makes it complete thousands of times a
+     second, which strobes instead of calming. Freeze them to a static state
+     instead — each one sits next to text that already carries the status
+     ("Checking the link…", "Downloading…", "You're offine"), so nothing
+     is lost by standing still. */
+  .offline-dot,
+  .animate-spin,
+  .animate-pulse,
+  .animate-bounce {
+    animation: none !important;
   }
   *,
   *::before,
@@ -441,5 +494,25 @@ html {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ---- Reduced transparency: frosted surfaces go solid ----
+   When the reader asks for less translucency, blur-backed chrome (the
+   sticky navbar shell, the navbar search pill) stops pretending to be a
+   material over the content: solid page colour, no backdrop blur, and the
+   dialog scrims drop their blur and deepen so text behind them can't
+   bleed through. */
+@media (prefers-reduced-transparency: reduce) {
+  .nav-shell,
+  .frosted {
+    background-color: var(--surface) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .scrim {
+    background-color: color-mix(in srgb, var(--foreground) 88%, transparent) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }

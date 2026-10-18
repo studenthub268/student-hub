@@ -6,6 +6,7 @@ import { Search, X } from "lucide-react";
 import { SUBJECTS } from "@/lib/constants";
 import { searchResourceSuggestions } from "@/lib/actions/search";
 import { createPortal } from "react-dom";
+import { usePresence } from "@/components/ui/usePresence";
 
 type Suggestion =
   | { type: "Subject"; text: string; id: string }
@@ -28,13 +29,14 @@ export default function SearchPopup({ open, onClose }: SearchPopupProps) {
   // Keyboard selection over the suggestion list; -1 = input (no highlight).
   const [activeIndex, setActiveIndex] = useState(-1);
 
-  // createPortal needs the DOM — flip this in a frame after mount; the
-  // parent only mounts us while open, so it's true before users see us.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    const id = requestAnimationFrame(() => setMounted(true));
-    return () => cancelAnimationFrame(id);
-  }, []);
+  // Element that opened the popup — focus returns to it on close, so keyboard
+  // users don't get dumped back at the top of the document.
+  const triggerRef = useRef<HTMLElement | null>(null);
+
+  // createPortal needs the DOM, and the popup must stay mounted through its
+  // exit transition — usePresence supplies both (portal attaches on the
+  // same mount the open state created).
+  const { mounted, shown } = usePresence(open);
 
   // Fresh state + autofocus on EVERY open. The component stays mounted while
   // `open` toggles, so a mount-once effect never re-ran — the input wasn't
@@ -56,6 +58,25 @@ export default function SearchPopup({ open, onClose }: SearchPopupProps) {
     const t = setTimeout(focus, 20);
     return () => clearTimeout(t);
   }, [open]);
+
+  // Remember the trigger the moment `open` flips on (before the input steals
+  // focus)...
+  useEffect(() => {
+    if (!open) return;
+    triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [open]);
+
+  // ...and hand focus back only once the portal has FULLY unmounted. Restoring
+  // when `open` flips false would be too early: the popup is still mounted for
+  // its exit transition and the input still holds focus, so the guard fails
+  // and focus gets dumped on <body> when the node finally disappears.
+  // `mounted` flips false exactly at unmount time.
+  useEffect(() => {
+    if (mounted) return;
+    const trigger = triggerRef.current;
+    if (trigger?.isConnected) trigger.focus();
+    triggerRef.current = null;
+  }, [mounted]);
 
   // Debounced live results from the server action. `ignore` is the
   // stale-response guard: typing "cal" then "calc" leaves the first request
@@ -115,7 +136,10 @@ export default function SearchPopup({ open, onClose }: SearchPopupProps) {
     };
   }, [open, activeIndex, onClose]);
 
-  if (!mounted || !open) return null;
+  // `open` no longer gates rendering: while the popup is animating OUT the
+  // node must stay mounted (usePresence keeps `mounted` true through the
+  // exit transition) or the close would still snap.
+  if (!mounted) return null;
 
   const trimmed = query.trim().toLowerCase();
   const subjectMatches: Suggestion[] =
@@ -162,15 +186,16 @@ export default function SearchPopup({ open, onClose }: SearchPopupProps) {
 
   return createPortal(
     <div className="fixed inset-0 z-[110] flex items-start justify-center px-4 pt-[12vh]">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-foreground/60 backdrop-blur-[2px]" onClick={onClose} />
+      {/* Backdrop — fades with the window (exit included) */}
+      <div data-shown={shown} className="scrim absolute inset-0 bg-foreground/60 backdrop-blur-[2px]" onClick={onClose} />
 
       {/* Window */}
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Search Student Hub"
-        className="relative w-full max-w-xl rounded-[2rem] border-2 border-ink bg-surface shadow-hard-lg overflow-hidden scale-in"
+        data-shown={shown}
+        className="panel-in relative w-full max-w-xl rounded-[2rem] border-2 border-ink bg-surface shadow-hard-lg overflow-hidden"
       >
         {/* Input row */}
         <form onSubmit={handleSubmit} className="relative flex items-center border-b-2 border-ink">
@@ -226,21 +251,26 @@ export default function SearchPopup({ open, onClose }: SearchPopupProps) {
             </div>
           )}
 
-          {suggestions.map((item, index) => (
+          {suggestions.map((item, index) => {
+            // Keyboard-highlighted rows fill with accent, so every string on
+            // them must flip to the on-accent colour — the inner spans used
+            // to force text-foreground, which left dark-on-teal at 3.1:1.
+            const highlighted = index === activeIndex;
+            return (
             <button
               key={`${item.type}-${item.id}`}
               data-suggestion
               onClick={() => handleSelectSuggestion(item)}
               className={`w-full group cursor-pointer px-5 py-4 border-b border-line last:border-b-0 flex items-center justify-between gap-3 transition-colors text-left ${
-                index === activeIndex ? "bg-accent on-ink" : "hover:bg-accent hover:text-accent-contrast"
+                highlighted ? "bg-accent text-accent-contrast" : "hover:bg-accent hover:text-accent-contrast"
               }`}
             >
               <span className="flex items-center gap-3 min-w-0">
-                <Search className="h-4 w-4 text-foreground/50 group-hover:text-foreground/60 flex-shrink-0" />
+                <Search className={`h-4 w-4 flex-shrink-0 ${highlighted ? "text-accent-contrast/80" : "text-foreground/50 group-hover:text-foreground/60"}`} />
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-foreground">{item.text}</span>
+                  <span className={`block truncate text-sm font-medium ${highlighted ? "text-accent-contrast" : "text-foreground"}`}>{item.text}</span>
                   {item.type === "Resource" && item.subject && (
-                    <span className="block truncate text-xs font-medium text-foreground/60 group-hover:text-foreground/60">
+                    <span className={`block truncate text-xs font-medium ${highlighted ? "text-accent-contrast/90" : "text-foreground/60 group-hover:text-foreground/60"}`}>
                       in {item.subject}
                     </span>
                   )}
@@ -249,14 +279,19 @@ export default function SearchPopup({ open, onClose }: SearchPopupProps) {
               <span
                 className={`text-xs font-bold tracking-widest px-2.5 py-0.5 rounded-full border border-ink flex-shrink-0 transition-colors ${
                   item.type === "Subject"
-                    ? "bg-surface text-foreground group-hover:bg-ink group-hover:on-ink"
-                    : "bg-accent text-accent-contrast"
+                    ? highlighted
+                      ? "bg-accent-contrast text-accent"
+                      : "bg-surface text-foreground group-hover:bg-ink group-hover:on-ink"
+                    : highlighted
+                      ? "bg-accent-contrast text-accent"
+                      : "bg-accent text-accent-contrast"
                 }`}
               >
                 {item.type}
               </span>
             </button>
-          ))}
+            );
+          })}
 
           {/* Footer hint */}
           <div className="px-6 py-3 bg-surface-muted border-t border-line flex items-center justify-between">

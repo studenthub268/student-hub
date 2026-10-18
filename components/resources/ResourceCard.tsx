@@ -32,7 +32,7 @@ export function ResourceCard({ resource }: ResourceCardProps) {
 
         <div className="p-4 sm:p-6 lg:p-8 flex flex-col flex-grow">
           <div className="flex items-start justify-between mb-4 sm:mb-8">
-            <div className="border border-ink rounded-full px-3 py-1 sm:px-4 sm:py-1.5 text-xs font-semibold tracking-wider">
+            <div className="border border-ink rounded-full px-3 py-1 sm:px-4 sm:py-1.5 text-xs font-semibold tracking-wider capitalize">
               {resource.type.replace('-', ' ')}
             </div>
             <div className="p-2 rounded-full border border-ink group-hover:bg-accent group-hover:text-accent-contrast group-hover:rotate-45 transition-all duration-300">
@@ -53,8 +53,8 @@ export function ResourceCard({ resource }: ResourceCardProps) {
 
           <div className="mt-auto pt-4 sm:pt-6 border-t-2 border-line flex flex-wrap items-center justify-between gap-2 sm:gap-4 text-sm font-medium">
             <div className="flex items-center gap-4 sm:gap-5">
-              <div className="flex items-center gap-1.5 sm:gap-2 group/stat hover:text-red-600 transition-colors cursor-pointer">
-                <Heart className="h-4.5 w-4.5 sm:h-5 sm:w-5 group-hover/stat:fill-red-600" strokeWidth={1.5} />
+              <div className="flex items-center gap-1.5 sm:gap-2 group/stat hover:text-danger transition-colors cursor-pointer">
+                <Heart className="h-4.5 w-4.5 sm:h-5 sm:w-5 group-hover/stat:fill-danger" strokeWidth={1.5} />
                 <span>{resource.likes}</span>
               </div>
             </div>

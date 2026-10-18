@@ -254,7 +254,6 @@ function evictToFit(needed: number): void {
     if (currentUsed() + needed <= max) break;
     const path = join(d, filename);
     try {
-      const sz = statSync(path).size;
       unlinkSync(path);
       index.delete(id);
       accessTimes.delete(filename);

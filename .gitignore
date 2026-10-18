@@ -60,3 +60,6 @@ scripts/*.png
 
 # local-only DB row backup produced by the clerk_id drop (migration 0006)
 .clerk-id-backup.local.json
+
+# runtime PDF byte cache (regenerated on demand)
+/pdf-cache/

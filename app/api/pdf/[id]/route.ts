@@ -9,8 +9,8 @@ import {
   isDriveHosted,
   driveUserContentDownloadUrl,
 } from "@/lib/drive";
-import { serveCachedRange, getCachedPdf, setCachedPdf } from "@/lib/pdf-cache";
-import { linearizePdf, fetchDrivePdfBytes } from "@/lib/pdf-linearizer";
+import { serveCachedRange, setCachedPdf } from "@/lib/pdf-cache";
+import { linearizePdf } from "@/lib/pdf-linearizer";
 
 // Drive file id shape — guards the interpolation into the download URL.
 const DRIVE_ID_RE = /^[A-Za-z0-9_-]{20,64}$/;

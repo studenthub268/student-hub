@@ -101,11 +101,11 @@ export default async function Home() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
 
           {/* Top Left: Massive Headline.
-              justify-start (not center): the Welcome card's min-height made
-              the row taller than the headline block, so centring pushed the
-              H1 below the card's top edge and the card read as the page's
-              first element. Top-aligned, the value proposition leads. */}
-          <div className="lg:col-span-8 flex flex-col justify-start pb-6 lg:pb-0 relative">
+              Centered against the Welcome card's column: top-aligning left a
+              ~180px hole under the H1 (the card's content makes that row
+              taller than the headline block), and bottom-aligning would move
+              the hole above it. Centered, the two columns read as one band. */}
+          <div className="lg:col-span-8 flex flex-col justify-center pb-6 lg:pb-0 relative">
             <h1 className="text-4xl sm:text-6xl lg:text-7xl font-bold leading-[0.88] tracking-[-0.035em] uppercase">
               STUDY SMARTER.<br/>
               <span className="text-accent">SHARE MORE.</span>
@@ -120,14 +120,16 @@ export default async function Home() {
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-neutral-800/40 via-ink to-ink opacity-50"></div>
             <div className="relative z-10 flex justify-between items-start">
               <div className="border border-foreground/40 rounded-full px-4 py-1 text-xs font-light tracking-wide">Welcome</div>
-              <Search className="text-accent w-8 h-8 group-hover:scale-110 transition-transform" strokeWidth={2.5} />
+              {/* accent-bright: this icon sits on the ink card, where the
+                  deep accent only reaches 3.1:1. */}
+              <Search className="text-accent-bright w-8 h-8 group-hover:scale-110 transition-transform" strokeWidth={2.5} />
             </div>
             <div className="relative z-10 mt-12">
               <p className="text-base sm:text-lg font-semibold opacity-90 leading-snug">
                 Discover a new way of learning with our peer-powered sharing platform. Access top materials and succeed with us.
               </p>
             </div>
-            <div className="relative z-10 mt-4 flex items-center gap-2 text-accent font-bold tracking-wider text-xs opacity-0 group-hover:opacity-100 transition-opacity">
+            <div className="relative z-10 mt-4 flex items-center gap-2 text-accent-bright font-bold tracking-wider text-xs opacity-0 group-hover:opacity-100 transition-opacity">
               Find Resources <ArrowUpRight size={16} />
             </div>
           </Link>
@@ -141,8 +143,11 @@ export default async function Home() {
             <div className="flex-1 min-h-36"><LiveStats /></div>
           </div>
 
-          {/* Bottom Right: Large Lime Accent Block */}
-          <div className="lg:col-span-8 bg-accent text-accent-contrast rounded-[2rem] p-8 sm:p-10 flex flex-col justify-between relative group overflow-hidden shadow-sm border-2 border-line hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
+          {/* Bottom Right: Large Lime Accent Block.
+              No hover lift on the block itself: it is a plain div, so the
+              lift promised a tap that never came — the interactive elements
+              INSIDE it (chips, arrow link) carry their own feedback. */}
+          <div className="lg:col-span-8 bg-accent text-accent-contrast rounded-[2rem] p-8 sm:p-10 flex flex-col justify-between relative group overflow-hidden shadow-sm border-2 border-line">
             <div className="flex flex-wrap gap-2 relative z-10">
               {/* prefetch={false}: App Router eagerly prefetches every in-view
                   /browse variant, so three filter links became six RSC

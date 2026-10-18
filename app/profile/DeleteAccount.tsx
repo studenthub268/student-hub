@@ -6,6 +6,7 @@ import { Trash2, AlertTriangle, X } from "lucide-react";
 import { deleteMyAccount } from "@/lib/actions/auth";
 import { getErrorMessage } from "@/lib/utils";
 import { PasswordInput } from "@/components/ui/PasswordInput";
+import { usePresence } from "@/components/ui/usePresence";
 
 /**
  * Danger zone — account deletion (privacy-policy "right to erasure").
@@ -17,6 +18,8 @@ export function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
   const [confirmText, setConfirmText] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  // Modal presence: scrim + card animate in and out like every other dialog.
+  const { mounted, shown } = usePresence(open);
 
   const armed = confirmText.trim().toUpperCase() === "DELETE MY ACCOUNT" && (!hasPassword || password.length > 0);
 
@@ -41,10 +44,10 @@ export function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
 
   return (
     <>
-      <div className="rounded-[2rem] border-2 border-red-600 bg-surface p-5 sm:p-8 shadow-[4px_4px_0px_0px_rgba(220,38,38,1)]">
+      <div className="rounded-[2rem] border-2 border-danger bg-surface p-5 sm:p-8 shadow-[4px_4px_0px_0px_var(--danger)]">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
           <div className="max-w-xl">
-            <h2 className="text-xl font-black tracking-tight text-red-600 flex items-center gap-2">
+            <h2 className="text-xl font-black tracking-tight text-danger flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 shrink-0" />
               Delete your account
             </h2>
@@ -56,7 +59,7 @@ export function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
           </div>
           <button
             onClick={() => setOpen(true)}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-red-600 px-6 py-3 text-sm font-bold tracking-wider text-background hover:-translate-y-1 hover:shadow-hard transition-all sm:w-auto sm:flex-shrink-0"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-danger px-6 py-3 text-sm font-bold tracking-wider text-background hover:-translate-y-1 hover:shadow-hard transition-all sm:w-auto sm:flex-shrink-0"
           >
             <Trash2 className="h-4 w-4" />
             Delete My Account
@@ -64,21 +67,27 @@ export function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
         </div>
       </div>
 
-      {/* Confirmation modal */}
-      {open && (
+      {/* Confirmation modal — mounted through the exit transition */}
+      {mounted && (
         <div
-          className="fixed inset-0 z-[10000] flex items-center justify-center bg-foreground/60 p-4"
+          className="fixed inset-0 z-[10000] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-account-title"
           onClick={() => !loading && setOpen(false)}
         >
           <div
-            className="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[2rem] border-2 border-ink bg-surface p-5 sm:p-8 shadow-hard-lg"
+            data-shown={shown}
+            className="scrim absolute inset-0 bg-foreground/60"
+            aria-hidden="true"
+          />
+          <div
+            data-shown={shown}
             onClick={(e) => e.stopPropagation()}
+            className="panel-in relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[2rem] border-2 border-ink bg-surface p-5 sm:p-8 shadow-hard-lg"
           >
             <div className="flex items-start justify-between gap-3 mb-4">
-              <h3 id="delete-account-title" className="text-xl sm:text-2xl font-black tracking-tight text-red-600">
+              <h3 id="delete-account-title" className="text-xl sm:text-2xl font-black tracking-tight text-danger">
                 Delete your account?
               </h3>
               <button
@@ -143,7 +152,7 @@ export function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
               <button
                 onClick={handleDelete}
                 disabled={!armed || loading}
-                className="w-full sm:flex-1 h-12 rounded-full border-2 border-ink bg-red-600 text-sm font-bold tracking-wider text-background hover:-translate-y-0.5 hover:shadow-hard transition-all disabled:border-line-strong disabled:bg-red-600/50 disabled:text-background/90 disabled:hover:translate-y-0 disabled:hover:shadow-none"
+                className="w-full sm:flex-1 h-12 rounded-full border-2 border-ink bg-danger text-sm font-bold tracking-wider text-background hover:-translate-y-0.5 hover:shadow-hard transition-all disabled:border-line-strong disabled:bg-danger/50 disabled:text-background/90 disabled:hover:translate-y-0 disabled:hover:shadow-none"
               >
                 {loading ? "Deleting…" : "Delete Forever"}
               </button>

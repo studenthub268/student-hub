@@ -235,7 +235,9 @@ export default function BrowseContent({
     <div className="container mx-auto px-4 py-12 sm:px-6 lg:px-8 max-w-[1400px]">
       <div className="mb-12 flex flex-col justify-between gap-6 md:flex-row md:items-end">
         <div>
-          <h1 className="text-4xl sm:text-5xl font-medium tracking-tight text-foreground">Browse Resources</h1>
+          {/* font-bold: matches the H1 weight on Home and the resource
+              page — the display rung of the type ladder is bold everywhere. */}
+          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-foreground">Browse Resources</h1>
           <p className="mt-4 text-lg text-foreground/60 font-medium">Find exactly what you need to ace your next exam.</p>
         </div>
       </div>

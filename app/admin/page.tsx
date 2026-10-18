@@ -46,8 +46,6 @@ import {
   CheckCheck,
   Loader2,
   Gauge,
-  BookOpen,
-  ClipboardList,
   Type,
 } from "lucide-react";
 import Link from "next/link";
@@ -194,7 +192,6 @@ export default function AdminPanel() {
   const [newTypeColor, setNewTypeColor] = useState("");
   const [newTypeIcon, setNewTypeIcon] = useState("");
   const [savingType, setSavingType] = useState(false);
-  const [typeError, setTypeError] = useState<string | null>(null);
   const [expandedMessage, setExpandedMessage] = useState<string | null>(null);
   const [emailStats, setEmailStats] = useState<EmailStats | null>(initialCache?.data.emailStats ?? null);
   const [autoBlocks, setAutoBlocks] = useState<AutoBlock[]>(initialCache?.data.autoBlocks ?? []);
@@ -304,7 +301,6 @@ export default function AdminPanel() {
       return;
     }
     setSavingType(true);
-    setTypeError(null);
     try {
       await addResourceType({
         value: newTypeName.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-"),
@@ -383,11 +379,6 @@ export default function AdminPanel() {
     } catch (error) {
       toast.error(getErrorMessage(error));
     }
-  };
-
-  const handleCancelEdit = () => {
-    setEditingResource(null);
-    setEditForm({ title: "", description: "", subject: "", type: "", professor: "", author: "", department: "" });
   };
 
   // ---- Message Management ----

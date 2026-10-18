@@ -1,5 +1,5 @@
 // k6 load test — Student Hub public read flows (local/staging only).
-//   Run:  k6 run k6/load-test.js --env BASE_URL=http://localhost:3000
+//   Run:  k6 run k6/load-test.ts --env BASE_URL=http://localhost:3000
 //   Flows (the highest-traffic paths for a content site):
 //     1. Home page           GET /
 //     2. Browse list+facets  GET /browse
@@ -22,8 +22,8 @@
 // app's true breaking point — see results + the note on what to change for that.
 
 import http from "k6/http";
-import { check, sleep } from "k6";
-import { Rate, Trend } from "k6/metrics";
+import { sleep } from "k6";
+import { Trend } from "k6/metrics";
 
 const BASE = __ENV.BASE_URL || "http://localhost:3000";
 
@@ -97,7 +97,7 @@ function hit(flow, url) {
   return res;
 }
 
-export default function () {
+export default function scenario() {
   const i = __ITER;
 
   // 1. Home

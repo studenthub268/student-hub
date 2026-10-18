@@ -183,7 +183,7 @@ export default function ContactPage() {
                     className="h-13 w-full rounded-xl border-2 border-background/20 bg-background/10 px-4 py-3 text-base font-medium transition-all placeholder:opacity-40 focus:border-background/50 focus:outline-none"
                     aria-invalid={!!errors.name}
                   />
-                  {errors.name && <p className="mt-2 text-xs font-bold text-red-400">{errors.name}</p>}
+                  {errors.name && <p className="mt-2 text-xs font-bold text-danger-bright">{errors.name}</p>}
                 </div>
 
                 <div>
@@ -200,7 +200,7 @@ export default function ContactPage() {
                     className="h-13 w-full rounded-xl border-2 border-background/20 bg-background/10 px-4 py-3 text-base font-medium transition-all placeholder:opacity-40 focus:border-background/50 focus:outline-none"
                     aria-invalid={!!errors.email}
                   />
-                  {errors.email && <p className="mt-2 text-xs font-bold text-red-400">{errors.email}</p>}
+                  {errors.email && <p className="mt-2 text-xs font-bold text-danger-bright">{errors.email}</p>}
                 </div>
 
                 {/* Honeypot — visually hidden, keyboard/sr reachable semantics
@@ -232,7 +232,7 @@ export default function ContactPage() {
                     className="w-full resize-none rounded-xl border-2 border-background/20 bg-background/10 px-4 py-3 text-base font-medium transition-all placeholder:opacity-40 focus:border-background/50 focus:outline-none"
                     aria-invalid={!!errors.message}
                   />
-                  {errors.message && <p className="mt-2 text-xs font-bold text-red-400">{errors.message}</p>}
+                  {errors.message && <p className="mt-2 text-xs font-bold text-danger-bright">{errors.message}</p>}
                 </div>
 
                 <button

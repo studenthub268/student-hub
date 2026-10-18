@@ -2,11 +2,12 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Download, GraduationCap, Heart, Share2, Trash2, User } from "lucide-react";
+import { Calendar, Download, ExternalLink, Heart, Share2, Trash2, User } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { toggleLike } from "@/lib/actions/likes";
 import { deleteResource } from "@/lib/actions/resources";
 import { getErrorMessage, formatFileType, formatFileSize } from "@/lib/utils";
+import { isDriveHosted } from "@/lib/drive";
 import { FileGlyph, withExtension } from "./ResourcePreview";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
@@ -20,8 +21,6 @@ interface ResourceActionsProps {
   hasLikedInitially: boolean;
   uploadedAt: string; // ISO string
   uploader: string;
-  professor: string | null;
-  author: string | null;
   contributorValue: string | null;
   contributorLabel: string;
   contributorIcon: React.ReactNode;
@@ -43,8 +42,6 @@ export default function ResourceActions({
   hasLikedInitially,
   uploadedAt,
   uploader,
-  professor,
-  author,
   contributorValue,
   contributorLabel,
   contributorIcon,
@@ -92,6 +89,12 @@ export default function ResourceActions({
       setIsLiking(false);
     }
   };
+
+  /* Drive-hosted files open in Drive instead of downloading through the
+     proxy — the proxy fetch of Drive bytes is what produced the 403/429/502
+     download errors (interstitials, rate limits, huge files). Drive has its
+     own viewer; hand off with a plain link instead of proxying bytes. */
+  const driveHosted = isDriveHosted(fileType, fileUrl);
 
   /* ------------- Download (same-origin proxy, friendly filename) -------------
 
@@ -247,16 +250,30 @@ export default function ResourceActions({
           </div>
         </div>
 
-        {/* Actions */}
+        {/* Actions — Drive resources get an Open hand-off link (new tab,
+            no proxy fetch → no download error); everything else keeps the
+            same-origin download. Both share the primary-pill style. */}
         <div className="space-y-3 px-5 py-4">
-          <button
-            onClick={handleDownload}
-            disabled={isDownloading}
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-accent px-6 py-3.5 text-sm font-bold uppercase tracking-wider text-accent-contrast shadow-hard-sm transition-all hover:-translate-y-0.5 hover:shadow-hard active:translate-y-0 active:shadow-hard-sm disabled:opacity-60 disabled:hover:translate-y-0"
-          >
-            <Download size={17} strokeWidth={2.5} aria-hidden className={isDownloading ? "animate-bounce" : ""} />
-            {isDownloading ? "Downloading…" : "Download"}
-          </button>
+          {driveHosted ? (
+            <a
+              href={fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-accent px-6 py-3.5 text-sm font-bold uppercase tracking-wider text-accent-contrast shadow-hard-sm transition-all hover:-translate-y-0.5 hover:shadow-hard active:translate-y-0 active:shadow-hard-sm"
+            >
+              <ExternalLink size={17} strokeWidth={2.5} aria-hidden />
+              Open
+            </a>
+          ) : (
+            <button
+              onClick={handleDownload}
+              disabled={isDownloading}
+              className="flex w-full items-center justify-center gap-2 rounded-full border-2 border-ink bg-accent px-6 py-3.5 text-sm font-bold uppercase tracking-wider text-accent-contrast shadow-hard-sm transition-all hover:-translate-y-0.5 hover:shadow-hard active:translate-y-0 active:shadow-hard-sm disabled:opacity-60 disabled:hover:translate-y-0"
+            >
+              <Download size={17} strokeWidth={2.5} aria-hidden className={isDownloading ? "animate-bounce" : ""} />
+              {isDownloading ? "Downloading…" : "Download"}
+            </button>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <button
               onClick={handleLike}

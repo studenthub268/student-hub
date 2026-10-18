@@ -3,7 +3,6 @@
 import { db } from "@/lib/db";
 import { resourceTypeConfigs } from "@/lib/db/schema";
 import { eq, desc } from "drizzle-orm";
-import { auth } from "@/lib/auth";
 import { RESOURCE_TYPES, type ResourceType } from "@/lib/constants";
 
 // Ensure RESOURCE_TYPES is re-exported (it's a const, so typeof gives the type).

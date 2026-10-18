@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,8 +10,6 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-  Maximize2,
-  Minimize2,
   FileText,
   Download,
 } from "lucide-react";
@@ -23,15 +22,20 @@ import {
  *  - "inline": rendered inside the resource preview stage. Shows the first
  *    page immediately and scrolls through the rest — reading starts with
  *    zero clicks, like the image preview.
- *  - "fullscreen": fixed overlay with a two-row toolbar (used by the expand
+ *  - "fullscreen": fixed overlay portaled to <body> (used by the expand
  *    button). Row 1 = page indicator (editable jump) + close; Row 2 = zoom
- *    controls + page nav + fullscreen toggle.
+ *    controls + page nav.
+ *
+ * ONE instance serves both variants: the expand button just flips `variant`,
+ * so the already-loaded document (docRef, zoom, page) carries over — no
+ * second pdf.js load, no re-parse, no spinner. The variant swap rebuilds the
+ * scroller DOM, so the effects below re-attach and re-anchor the reading
+ * position on every flip.
  *
  * Toolbar redesign: the old single-row toolbar crammed page jump, zoom, nav
  * and close into one row that wrapped badly on mobile and hid the page number
  * in a tiny input. The new two-row layout makes the page number large and
- * clearly editable, gives every control a comfortable tap target, and adds a
- * dedicated fullscreen maximize/restore toggle.
+ * clearly editable and gives every control a comfortable tap target.
  *
  * pdf.js is dynamically imported on first mount, so the ~400 KB library is
  * only downloaded by visitors who actually view a PDF. Bytes come from
@@ -76,22 +80,7 @@ function PageJumpInput({
   numPages: number;
   onJump: (n: number) => void;
 }) {
-  const [text, setText] = useState<string>(String(page));
   const inputRef = useRef<HTMLInputElement>(null);
-
-  // Sync the input when the page changes from outside (scroll, arrow keys).
-  useEffect(() => {
-    setText(String(page));
-  }, [page]);
-
-  const commit = useCallback(() => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    const n = parseInt(trimmed, 10);
-    if (Number.isFinite(n)) onJump(n); // jumpToPage clamps to [1, numPages]
-  }, [text, onJump]);
-
-  const clampToWidth = (v: string) => v.replace(/[^0-9]/g, "").slice(0, 4);
 
   return (
     <div className="flex items-center gap-1.5">
@@ -100,26 +89,29 @@ function PageJumpInput({
         Page
       </span>
       <input
+        // key: remount when the current page changes — defaultValue then
+        // shows the new page with no state/effect sync, and a half-typed
+        // edit can never outlive the page it was typed against.
+        key={page}
         ref={inputRef}
         type="text"
         inputMode="numeric"
         aria-label="Current page number — edit to jump"
-        value={text}
-        onChange={(e) => setText(clampToWidth(e.target.value))}
+        defaultValue={String(page)}
         onFocus={(e) => e.target.select()}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
             (e.target as HTMLInputElement).blur();
           } else if (e.key === "Escape") {
-            setText(String(page));
+            (e.target as HTMLInputElement).value = String(page);
             (e.target as HTMLInputElement).blur();
           }
         }}
-        onBlur={() => {
-          const n = parseInt(text, 10);
-          if (Number.isFinite(n)) onJump(n);
-          setText(String(page));
+        onBlur={(e) => {
+          const n = parseInt(e.target.value, 10);
+          if (Number.isFinite(n)) onJump(n); // jumpToPage clamps to [1, numPages]
+          e.target.value = String(page);
         }}
         disabled={numPages === 0}
         className="
@@ -154,8 +146,6 @@ export default function PdfViewer({
   const [numPages, setNumPages] = useState(0);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1); // 1 = fit width
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [downloadSuggested, setDownloadSuggested] = useState(false);
 
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -406,27 +396,67 @@ export default function PdfViewer({
     }
   }, [state, zoom, title]);
 
-  /* Re-render on mount, zoom change, scroll and resize (rAF-coalesced). */
+  /* Re-render on mount, zoom change, scroll, resize and VARIANT swaps
+     (rAF-coalesced). A variant flip rebuilds the scroller DOM — new nodes,
+     no listeners, scrollTop back to 0 — so this effect must re-run for it:
+     re-attach, re-anchor to the reading position, repaint. */
   const rafRef = useRef(0);
   const scheduleRender = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => renderPages());
   }, [renderPages]);
 
+  /* Page the reader was on when the variant swapped (the DOM reset to top). */
+  const pageRef = useRef(1);
+  useEffect(() => {
+    pageRef.current = page;
+  }, [page]);
+  const prevVariantRef = useRef(variant);
+
   useEffect(() => {
     if (state !== "ready") return;
+    const variantChanged = prevVariantRef.current !== variant;
+    prevVariantRef.current = variant;
     scheduleRender();
     const scroller = scrollRef.current;
     if (!scroller) return;
     const onScroll = () => scheduleRender();
     scroller.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", scheduleRender);
+
+    /* On a variant swap the placeholders are empty boxes (no aspect/height
+       yet) and the scroller is at the top. Size every page from the
+       in-memory doc (getPage is cached — no network), re-anchor to the
+       current page, then paint. */
+    if (variantChanged) {
+      const wrap = canvasWrapRef.current;
+      const doc = docRef.current;
+      const baseWidth = scroller.clientWidth - 32;
+      (async () => {
+        if (!wrap || !doc) return;
+        for (let n = 1; n <= numPages; n++) {
+          const el = wrap.querySelector<HTMLElement>(`[data-page="${n}"]`);
+          if (!el || el.dataset.aspect) continue;
+          try {
+            const vp = (await doc.getPage(n)).getViewport({ scale: 1 });
+            el.dataset.aspect = `${vp.width}:${vp.height}`;
+            el.style.height = `${Math.floor((baseWidth * zoom * vp.height) / vp.width)}px`;
+          } catch {
+            break; // doc destroyed mid-restore
+          }
+        }
+        const target = wrap.querySelector<HTMLElement>(`[data-page="${pageRef.current}"]`);
+        if (target) scroller.scrollTop = Math.max(0, target.offsetTop - 8);
+        scheduleRender();
+      })();
+    }
+
     return () => {
       scroller.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", scheduleRender);
       cancelAnimationFrame(rafRef.current);
     };
-  }, [state, scheduleRender]);
+  }, [state, scheduleRender, variant, numPages, zoom]);
 
   /* Track the page under the viewport top for the page indicator. */
   useEffect(() => {
@@ -446,7 +476,7 @@ export default function PdfViewer({
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
-  }, [state]);
+  }, [state, variant]);
 
   const jumpToPage = useCallback(
     (n: number) => {
@@ -457,15 +487,7 @@ export default function PdfViewer({
         ?.scrollIntoView({ behavior: "smooth", block: "start" });
     },
     [numPages]
-  );
-
-  /* Fullscreen toggle — Enter/Exit fullscreen. The maximize/restore button
-     is on the bottom toolbar row. Esc also closes (fullscreen only). */
-  const toggleFullscreen = useCallback(() => {
-    setIsFullscreen((prev) => !prev);
-  }, []);
-
-  /* Fullscreen only: Esc closes, page scroll locks, arrows page.
+  );  /* Fullscreen only: Esc closes, page scroll locks, arrows page.
      Key events originating inside form fields are ignored so the caret
      arrows in the jump-to-page input don't turn pages. */
   useEffect(() => {
@@ -553,22 +575,6 @@ export default function PdfViewer({
     </>
   );
 
-  /** Fullscreen toggle: maximize ↔ restore. */
-  const fullscreenToggle = (
-    <button
-      onClick={toggleFullscreen}
-      className={tbBtn}
-      aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-      title={isFullscreen ? "Exit fullscreen (Esc)" : "Enter fullscreen"}
-    >
-      {isFullscreen ? (
-        <Minimize2 size={18} strokeWidth={2.25} aria-hidden />
-      ) : (
-        <Maximize2 size={18} strokeWidth={2.25} aria-hidden />
-      )}
-    </button>
-  );
-
   /* ---------- Inline variant: two-row toolbar floating above the pages. ---------- */
   if (variant === "inline") {
     return (
@@ -630,8 +636,8 @@ export default function PdfViewer({
                     </a>
                   ) : (
                     <button
-                      onClick={() => setDownloadSuggested(true)}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full border-2 border-ink bg-ink text-background px-4 text-xs font-bold uppercase tracking-wider hover:bg-ink/90 transition-colors"
+                      disabled
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full border-2 border-ink bg-ink text-background px-4 text-xs font-bold uppercase tracking-wider hover:bg-ink/90 transition-colors disabled:opacity-60"
                     >
                       <Download size={13} strokeWidth={2.25} aria-hidden />
                       Download resource
@@ -679,8 +685,9 @@ export default function PdfViewer({
     );
   }
 
-  /* ---------- Fullscreen variant: two-row toolbar + page area. ---------- */
-  return (
+  /* ---------- Fullscreen variant: portaled to <body> so the overlay escapes
+     the preview stage's DOM (clipping/stacking) entirely. ---------- */
+  return createPortal(
     <div
       className="fixed inset-0 z-[100] flex flex-col bg-ink/95 p-2 sm:p-4"
       role="dialog"
@@ -708,16 +715,13 @@ export default function PdfViewer({
           </button>
         </div>
 
-        {/* Row 2: Zoom controls (left) + page nav (center) + fullscreen toggle (right). */}
+        {/* Row 2: Zoom controls (left) + page nav (right). */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             {zoomControls}
           </div>
           <div className="flex items-center gap-1.5">
             {pageNav}
-          </div>
-          <div className="flex items-center gap-1.5">
-            {fullscreenToggle}
           </div>
         </div>
       </div>
@@ -749,10 +753,8 @@ export default function PdfViewer({
                   >
                     <Download size={15} strokeWidth={2.25} aria-hidden />
                     Download resource
-                  </a>
-                ) : (
+                  </a>                ) : (
                   <button
-                    onClick={() => {/* download URL not available in this context */}}
                     className="inline-flex h-10 items-center gap-2 rounded-full border-2 border-background bg-ink text-background px-5 text-sm font-bold hover:bg-ink/90 transition-colors disabled:opacity-50"
                     disabled
                   >
@@ -795,6 +797,7 @@ export default function PdfViewer({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

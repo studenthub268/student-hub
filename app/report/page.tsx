@@ -246,7 +246,7 @@ export default function ReportPage() {
         {/* Header */}
         <div className="mb-16">
           <h1 className="text-5xl sm:text-7xl font-black tracking-tighter mb-4 leading-none">
-            Report an <span className="text-red-500">Issue</span>
+            Report an <span className="text-danger">Issue</span>
           </h1>
           <p className="text-xl font-bold tracking-tight text-foreground/60">Help us maintain the integrity of Student-Hub.</p>
         </div>

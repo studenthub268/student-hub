@@ -3,29 +3,19 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useDropzone } from "react-dropzone";
-import { Upload, File, X, AlertTriangle, Link as LinkIcon, HardDrive, Loader2, CheckCircle2, XCircle, BookOpen, GraduationCap, FileText, ClipboardList } from "lucide-react";
+import { Upload, File, X, AlertTriangle, Link as LinkIcon, HardDrive, Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { toast } from "react-hot-toast";
 import {
   notify,
   requestNotificationPermission,
 } from "@/lib/notify";
 import { SUBJECTS, RESOURCE_TYPES, DEPARTMENTS } from "@/lib/constants";
-
-function contributorIconFor(type: string) {
-  const def = RESOURCE_TYPES.find((t) => t.value === type);
-  switch (def?.icon) {
-    case "BookOpen": return BookOpen;
-    case "GraduationCap": return GraduationCap;
-    case "FileText": return FileText;
-    case "ClipboardList": return ClipboardList;
-    default: return File;
-  }
-}
 import { MAX_FILE_SIZE, MAX_FILE_SIZE_MB } from "@/lib/uploads";
 import { DRIVE_FILE_TYPE } from "@/lib/drive";
 import { formatFileSize, formatFileType, getErrorMessage } from "@/lib/utils";
 import { uploadResource, checkDuplicateResources } from "@/lib/actions/resources";
 import { probeDriveLink } from "@/lib/actions/drive";
+import { usePresence } from "@/components/ui/usePresence";
 import Link from "next/link";
 
 export default function UploadForm() {
@@ -42,6 +32,23 @@ export default function UploadForm() {
   const [isUploading, setIsUploading] = useState(false);
   const [duplicates, setDuplicates] = useState<{ id: string; title: string; subject: string; department: string | null; uploader: { name: string | null } | null }[]>([]);
   const [showDuplicateWarning, setShowDuplicateWarning] = useState(false);
+  // Modal presence: scrim + card animate in AND out (see usePresence).
+  const { mounted: dupMounted, shown: dupShown } = usePresence(showDuplicateWarning);
+
+  // Escape closes the duplicate warning (unless an upload is mid-flight) —
+  // every other dialog on the site offers Esc, this one used to trap the
+  // keyboard behind it.
+  useEffect(() => {
+    if (!showDuplicateWarning) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isUploading) {
+        setShowDuplicateWarning(false);
+        setDuplicates([]);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showDuplicateWarning, isUploading]);
 
   /* ---- Drive-link mode: file source toggle + pasted-link state. ----
      Two ways to contribute: upload the file here (≤4 MB, stored in the
@@ -315,7 +322,7 @@ export default function UploadForm() {
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-6 sm:space-y-8">
       <div>
-        <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">Title <span className="text-red-500">*</span></label>
+        <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">Title <span className="text-danger">*</span></label>
         <input
           type="text"
           value={title}
@@ -356,7 +363,7 @@ export default function UploadForm() {
 
       <div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
         <div>
-          <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">Resource Type <span className="text-red-500">*</span></label>
+          <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">Resource Type <span className="text-danger">*</span></label>
           <select
             value={type}
             onChange={(e) => setType(e.target.value)}
@@ -371,7 +378,7 @@ export default function UploadForm() {
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">Subject <span className="text-red-500">*</span></label>
+          <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">Subject <span className="text-danger">*</span></label>
           <input
             type="text"
             list="subject-list"
@@ -396,7 +403,7 @@ export default function UploadForm() {
       <div>
         <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">
           {type === "book" ? "Author Name" : "Professor Name"}
-          <span className="text-red-500">*</span>
+          <span className="text-danger">*</span>
         </label>
         <input
           type="text"
@@ -416,7 +423,7 @@ export default function UploadForm() {
       </div>
 
       <div>
-        <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">File <span className="text-red-500">*</span></label>
+        <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">File <span className="text-danger">*</span></label>
 
         {/* Source toggle: upload to the platform's storage, or link a file
             or folder from your own Google Drive (any size — no 4MB cap).
@@ -485,7 +492,7 @@ export default function UploadForm() {
                 </p>
               )}
               {driveProbe.status === "ok" && (
-                <p className="flex items-center gap-2 text-sm font-bold text-green-700">
+                <p className="flex items-center gap-2 text-sm font-bold text-success">
                   <CheckCircle2 size={15} aria-hidden />
                   {driveProbe.fileType === "external/drive-folder"
                     ? `Folder verified${driveProbe.fileName ? ` · ${driveProbe.fileName}` : ""}`
@@ -495,7 +502,7 @@ export default function UploadForm() {
                 </p>
               )}
               {driveProbe.status === "error" && (
-                <p className="flex items-start gap-2 text-sm font-bold text-red-600">
+                <p className="flex items-start gap-2 text-sm font-bold text-danger">
                   <XCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
                   {driveProbe.message}
                 </p>
@@ -541,7 +548,7 @@ export default function UploadForm() {
               type="button"
               onClick={() => setFile(null)}
               aria-label="Remove selected file"
-              className="flex-shrink-0 rounded-full border-2 border-ink p-2.5 bg-surface hover:bg-red-500 hover:text-background transition-colors"
+              className="flex-shrink-0 rounded-full border-2 border-ink p-2.5 bg-surface hover:bg-danger hover:text-background transition-colors"
             >
               <X size={18} strokeWidth={2} />
             </button>
@@ -576,10 +583,21 @@ export default function UploadForm() {
           </div>
         )}      </div>
 
-      {/* Duplicate Warning Modal */}
-      {showDuplicateWarning && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 p-3 sm:p-4">
-          <div className="bg-surface rounded-[1.5rem] sm:rounded-[2rem] border-2 border-ink shadow-hard-lg max-w-lg w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-5 sm:p-8 space-y-5 sm:space-y-6">
+      {/* Duplicate Warning Modal — scrim + card animate both ways; Esc and
+          tap-outside dismiss (unless an upload is running) */}
+      {dupMounted && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div
+            data-shown={dupShown}
+            className="scrim absolute inset-0 bg-foreground/50"
+            onClick={() => {
+              if (!isUploading) {
+                setShowDuplicateWarning(false);
+                setDuplicates([]);
+              }
+            }}
+          />
+          <div data-shown={dupShown} role="alertdialog" aria-modal="true" aria-label="Similar resource found" className="panel-in relative bg-surface rounded-[1.5rem] sm:rounded-[2rem] border-2 border-ink shadow-hard-lg max-w-lg w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto p-5 sm:p-8 space-y-5 sm:space-y-6">
             <div className="flex items-start gap-4">
               <div className="flex-shrink-0 w-12 h-12 rounded-full bg-amber-100 border-2 border-amber-400 flex items-center justify-center">
                 <AlertTriangle className="w-6 h-6 text-amber-600" />

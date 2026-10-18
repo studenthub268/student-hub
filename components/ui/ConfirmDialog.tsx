@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle } from "lucide-react";
+import { usePresence } from "@/components/ui/usePresence";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -44,13 +45,18 @@ export default function ConfirmDialog({
     };
   }, [open, busy, onCancel]);
 
-  if (!open || typeof document === "undefined") return null;
+  // Symmetric enter/exit: the card and scrim animate BOTH ways (the node
+  // stays mounted for the exit transition — see usePresence).
+  const { mounted, shown } = usePresence(open);
+
+  if (!mounted || typeof document === "undefined") return null;
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      {/* Backdrop */}
+      {/* Backdrop — fades in and out with the card */}
       <div
-        className="absolute inset-0 bg-foreground/60 backdrop-blur-[2px]"
+        data-shown={shown}
+        className="scrim absolute inset-0 bg-foreground/60 backdrop-blur-[2px]"
         onClick={() => !busy && onCancel()}
       />
 
@@ -59,7 +65,8 @@ export default function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-label={title}
-        className="relative w-full max-w-md rounded-[2rem] border-2 border-ink bg-surface p-8 shadow-hard-lg scale-in"
+        data-shown={shown}
+        className="panel-in relative w-full max-w-md rounded-[2rem] border-2 border-ink bg-surface p-8 shadow-hard-lg"
       >
         <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-full border-2 border-ink bg-danger text-background">
           <AlertTriangle className="h-6 w-6" strokeWidth={2} />

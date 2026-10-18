@@ -33,7 +33,7 @@ export default function NavbarSearch({
         placeholder="Search…"
         tabIndex={-1}
         aria-hidden
-        className="h-10 w-40 md:w-56 rounded-full border-2 border-ink bg-surface/70 backdrop-blur-md pl-9 pr-4 text-sm outline-none cursor-pointer placeholder:text-foreground/60 transition-colors group-hover:bg-surface"
+        className="frosted h-10 w-40 md:w-56 rounded-full border-2 border-ink bg-surface/70 backdrop-blur-md pl-9 pr-4 text-sm outline-none cursor-pointer placeholder:text-foreground/60 transition-colors group-hover:bg-surface"
       />
     </div>
   );
