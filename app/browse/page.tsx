@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import BrowseContent from "./BrowseContent";
 import { Suspense } from "react";
 import { db } from "@/lib/db";
-import { resources, users } from "@/lib/db/schema";
+import { resources } from "@/lib/db/schema";
 import { desc, eq, and, or, ilike, sql } from "drizzle-orm";
 import { escapeLike } from "@/lib/utils";
 
@@ -21,23 +21,13 @@ export const metadata: Metadata = {
 const CARD_COLUMNS = {
   id: resources.id,
   title: resources.title,
-  description: resources.description,
   type: resources.type,
   subject: resources.subject,
   fileUrl: resources.fileUrl,
-  fileKey: resources.fileKey,
   fileType: resources.fileType,
   fileSize: resources.fileSize,
-  uploaderId: resources.uploaderId,
-  professor: resources.professor,
-  author: resources.author,
   department: resources.department,
-  downloads: resources.downloads,
   likes: resources.likes,
-  uploadKey: resources.uploadKey,
-  createdAt: resources.createdAt,
-  thumbnail: resources.thumbnail,
-  uploader: { name: users.name },
 };
 
 /** Build the WHERE predicate shared by the results and count queries. */
@@ -123,7 +113,6 @@ async function getResources(q?: string, type?: string, subject?: string, sort: S
     return await db
       .select(CARD_COLUMNS)
       .from(resources)
-      .leftJoin(users, eq(resources.uploaderId, users.id))
       .where(where)
       .orderBy(SORTS[sort] ?? SORTS.newest)
       .limit(200);

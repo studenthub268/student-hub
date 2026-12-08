@@ -150,6 +150,7 @@ export default function PdfViewer({
   const canvasWrapRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   type LoadingTask = Awaited<ReturnType<typeof loadTask>>;
+  const loadingTaskRef = useRef<LoadingTask | null>(null);
   const docRef = useRef<Awaited<LoadingTask["promise"]> | null>(null);
   const renderVersionRef = useRef(0);
 
@@ -273,8 +274,9 @@ export default function PdfViewer({
   useEffect(() => {
     let cancelled = false;
     loadTaskWithRetry(`/api/pdf/${resourceId}`).then((task) => {
+      loadingTaskRef.current = task;
       if (cancelled) {
-        task.destroy();
+        void task.destroy();
         return;
       }
       task.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
@@ -305,7 +307,7 @@ export default function PdfViewer({
       task.promise
         .then((doc) => {
           if (cancelled) {
-            doc.destroy();
+            void task.destroy();
             return;
           }
           docRef.current = doc;
@@ -321,7 +323,8 @@ export default function PdfViewer({
       cancelled = true;
       if (slowTimerRef.current) clearTimeout(slowTimerRef.current);
       if (progressTimerRef.current) clearInterval(progressTimerRef.current);
-      docRef.current?.destroy();
+      void loadingTaskRef.current?.destroy();
+      loadingTaskRef.current = null;
       docRef.current = null;
     };
   }, [resourceId, loadTaskWithRetry, updateSlowFlag]);
@@ -387,6 +390,7 @@ export default function PdfViewer({
         el.style.height = `${Math.floor(h)}px`;
         const task = pdfPage.render({
           canvasContext: canvas.getContext("2d")!,
+          canvas,
           viewport,
         });
         task.promise.catch(() => {}); // cancelled renders reject — ignore

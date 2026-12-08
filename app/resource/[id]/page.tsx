@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { unstable_cache } from "next/cache";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { isDriveHosted, DRIVE_ID_RE } from "@/lib/drive";
+import { WEBSITE_FILE_TYPE, YOUTUBE_FILE_TYPE } from "@/lib/links";
 import { getTypeConfig } from "@/lib/actions/type-config";
 import { BookOpen, GraduationCap, FileText, ClipboardList, File } from "lucide-react";
 
@@ -68,17 +69,12 @@ const queryRelatedCached = (id: string, subject: string) =>
     async () =>
       db
         .select({
-          id: resources.id, title: resources.title, description: resources.description,
-          type: resources.type, subject: resources.subject, fileUrl: resources.fileUrl,
-          fileKey: resources.fileKey, fileType: resources.fileType, fileSize: resources.fileSize,
-          uploaderId: resources.uploaderId, professor: resources.professor,
-          author: resources.author, thumbnail: resources.thumbnail,
-          department: resources.department, downloads: resources.downloads, likes: resources.likes,
-          uploadKey: resources.uploadKey, createdAt: resources.createdAt,
-          uploader: { name: users.name },
+          id: resources.id, title: resources.title, type: resources.type,
+          subject: resources.subject, fileUrl: resources.fileUrl,
+          fileType: resources.fileType, fileSize: resources.fileSize,
+          department: resources.department, likes: resources.likes,
         })
         .from(resources)
-        .leftJoin(users, eq(resources.uploaderId, users.id))
         .where(and(eq(resources.subject, subject), ne(resources.id, id)))
         .orderBy(desc(resources.createdAt))
         .limit(3),
@@ -177,14 +173,21 @@ export default async function ResourceDetailPage({
   // file itself is previewable (PDF renders through the Drive-aware proxy,
   // images directly) — see the workspace comment below.
   const isDriveResource = isDriveHosted(resource.fileType, resource.fileUrl);
+  // Generic external links: YouTube embeds a player inline; any other
+  // website has no trustworthy inline renderer.
+  const isYoutubeResource = resource.fileType === YOUTUBE_FILE_TYPE;
+  const isWebsiteResource = resource.fileType === WEBSITE_FILE_TYPE;
+  const isLinkResource = isYoutubeResource || isWebsiteResource;
   // Folders embed Drive's listing; videos stream through <video>; PDFs go
-  // through the proxy; images render directly.
-  const drivePreviewable =
-    isDriveResource &&
-    Boolean(
-      resource.fileType === "external/drive-folder" ||
-        resource.fileType?.match(/^(application\/pdf|image\/|video\/)/)
-    );
+  // through the proxy; images render directly; YouTube embeds its player.
+  const externalPreviewable =
+    isYoutubeResource ||
+    (isDriveResource &&
+      Boolean(
+        resource.fileType === "external/drive-folder" ||
+          resource.fileType?.match(/^(application\/pdf|image\/|video\/)/)
+      ));
+  const showPreview = !(isDriveResource || isLinkResource) || externalPreviewable;
   // Drive-hosted files fetch bytes from drive.usercontent.google.com.
   // A preconnect hint opens the TCP+TLS connection early (during HTML parse)
   // so the viewer's first range request doesn't pay the connection-setup
@@ -261,10 +264,10 @@ export default async function ResourceDetailPage({
           empty hand-off card would just push the actions below the fold. */}
       <div
         className={`mt-4 grid grid-cols-1 gap-4 sm:mt-6 sm:gap-6 lg:mt-7 lg:gap-7 ${
-          isDriveResource && !drivePreviewable ? "mx-auto max-w-xl" : "lg:grid-cols-12"
+          !showPreview ? "mx-auto max-w-xl" : "lg:grid-cols-12"
         }`}
       >
-        {(!isDriveResource || drivePreviewable) && (
+        {showPreview && (
           <div className="min-w-0 lg:col-span-8">
             <ResourcePreview
               resourceId={resource.id}
@@ -277,8 +280,8 @@ export default async function ResourceDetailPage({
           </div>
         )}
 
-        <aside className={isDriveResource && !drivePreviewable ? "" : "lg:col-span-4"}>
-          <div className={isDriveResource && !drivePreviewable ? "" : "lg:sticky lg:top-24"}>
+        <aside className={!showPreview ? "" : "lg:col-span-4"}>
+          <div className={!showPreview ? "" : "lg:sticky lg:top-24"}>
             <ResourceActions
               resourceId={resource.id}
               title={resource.title}

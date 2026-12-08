@@ -45,8 +45,20 @@ export default async function ProfilePage() {
 }
 
 async function getResources(userId: string) {
-  return await db.query.resources.findMany({
-    where: eq(resources.uploaderId, userId),
-    orderBy: [desc(resources.createdAt)],
-  });
+  return await db
+    .select({
+      id: resources.id,
+      title: resources.title,
+      type: resources.type,
+      subject: resources.subject,
+      fileUrl: resources.fileUrl,
+      fileType: resources.fileType,
+      fileSize: resources.fileSize,
+      department: resources.department,
+      likes: resources.likes,
+      downloads: resources.downloads,
+    })
+    .from(resources)
+    .where(eq(resources.uploaderId, userId))
+    .orderBy(desc(resources.createdAt));
 }

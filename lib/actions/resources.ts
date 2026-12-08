@@ -24,6 +24,16 @@ import {
   parseDriveFolderLink,
   checkDriveFolder,
 } from "@/lib/drive";
+import {
+  WEBSITE_FILE_TYPE,
+  YOUTUBE_FILE_TYPE,
+  isExternalResource,
+  isHttpUrl,
+  isYoutubeLink,
+  normalizeLinkInput,
+  parseYoutubeLink,
+} from "@/lib/links";
+import { checkWebsiteLink } from "@/lib/links-server";
 import { checkRateLimit } from "./rate-limit";
 import { runAsUser } from "@/lib/db/scoped";
 
@@ -78,8 +88,9 @@ const resourceSchema = z.object({
   // lost response (flaky network, function timeout) then dedupes instead of
   // creating a second copy of the resource.
   uploadId: z.string().uuid().optional(),
-  // "r2" (default — plain file upload) or "drive" (Google Drive share link).
-  source: z.enum(["r2", "drive"]).optional(),
+  // "r2" (default — plain file upload) or "link" (any pasted public link:
+  // Google Drive, YouTube, or a website). "drive" is kept for older clients.
+  source: z.enum(["r2", "drive", "link"]).optional(),
 });
 
 export async function uploadResource(formData: {
@@ -95,7 +106,7 @@ export async function uploadResource(formData: {
   file_type: string;
   file_size?: number;
   uploadId?: string;
-  source?: "r2" | "drive";
+  source?: "r2" | "drive" | "link";
 }) {
   const session = await auth();
   const uploaderEmail = session?.user?.email;
@@ -122,7 +133,21 @@ export async function uploadResource(formData: {
     throw new Error("Upload limit reached for this hour. Please try again later.");
   }
 
-  const validatedData = resourceSchema.parse(formData);
+  // Link resources store a URL, and people type links without a scheme
+  // ("youtube.com/watch?v=…"). Normalize before validation so the schema's
+  // url() check sees a real https URL. file_key is a placeholder here —
+  // every link branch below replaces it with the canonical id/marker, and a
+  // raw URL could otherwise blow past the column-shaped 500-char cap.
+  const isLinkSource = formData.source === "drive" || formData.source === "link";
+  const validatedData = resourceSchema.parse(
+    isLinkSource
+      ? {
+          ...formData,
+          file_url: normalizeLinkInput(formData.file_url),
+          file_key: "link:pending",
+        }
+      : formData
+  );
   const uploadKey = validatedData.uploadId ?? null;
 
   /* ---- Drive-hosted resources: verify the link before saving it. ----
@@ -132,15 +157,40 @@ export async function uploadResource(formData: {
      check is UX, this is the guarantee. fileKey stores the Drive file id
      (the download route rebuilds the direct-download URL from it) and
      fileUrl keeps the human-meaningful share link the uploader pasted. */
-  if (validatedData.source === "drive") {
+  if (validatedData.source === "drive" || validatedData.source === "link") {
     if (!isDriveLink(validatedData.file_url)) {
-      throw new Error("That doesn't look like a Google Drive link.");
-    }
+      /* ---- Non-Drive link: a YouTube video or any other website. No file
+         transfer happens — the row keeps the public URL and a synthetic
+         external file_type, which tells the UI to embed (YouTube) or hand
+         off (website) instead of proxying bytes. */
+      const link = normalizeLinkInput(validatedData.file_url);
+      if (!isHttpUrl(link)) {
+        throw new Error("Paste a full link starting with http:// or https://.");
+      }
 
-    /* ---- Folder link branch: file_key holds the folder id, file_url the
-       share URL. The probe already verified the folder is public; this is
-       the authoritative gate. No size/type harvest — a folder is a list. */
-    if (isDriveFolderLink(validatedData.file_url)) {
+      if (isYoutubeLink(link)) {
+        const youtube = parseYoutubeLink(link);
+        if (!youtube) {
+          throw new Error("That doesn't look like a YouTube video link.");
+        }
+        validatedData.file_key = `youtube:${youtube.videoId}`;
+        validatedData.file_url = youtube.watchUrl;
+        validatedData.file_type = YOUTUBE_FILE_TYPE;
+        validatedData.file_size = undefined;
+      } else {
+        // Authoritative reachability gate (the form's live probe is UX).
+        const problem = await checkWebsiteLink(link);
+        if (problem) throw new Error(problem);
+        let host = "external";
+        try {
+          host = new URL(link).hostname.replace(/^www\./, "");
+        } catch {}
+        validatedData.file_key = `website:${host}`.slice(0, 500);
+        validatedData.file_url = link;
+        validatedData.file_type = WEBSITE_FILE_TYPE;
+        validatedData.file_size = undefined;
+      }
+    } else if (isDriveFolderLink(validatedData.file_url)) {
       const folder = parseDriveFolderLink(validatedData.file_url);
       if (!folder) {
         throw new Error("Couldn't find a folder id in that link — copy it from Drive's “Share → Copy link”.");
@@ -314,10 +364,11 @@ export async function deleteResource(resourceId: string) {
     throw new Error("Unauthorized to delete this resource");
   }
 
-  // Delete from R2 — Drive-hosted resources have no stored object; their
-  // fileKey is a Drive file id and R2 must not try to delete a key that
-  // never existed. isDriveLink on the stored URL is the marker.
-  if (resource.fileKey && !isDriveLink(resource.fileUrl)) {
+  // Delete from R2 — external resources (Drive, YouTube, website) have no
+  // stored object; their fileKey is an id/marker and R2 must not try to
+  // delete a key that never existed. isExternalResource covers legacy Drive
+  // rows too (real MIME type + drive.google.com URL).
+  if (resource.fileKey && !isExternalResource(resource.fileType, resource.fileUrl)) {
     await deleteR2Object(resource.fileKey);
   }
 

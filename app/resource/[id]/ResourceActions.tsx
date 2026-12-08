@@ -8,6 +8,7 @@ import { toggleLike } from "@/lib/actions/likes";
 import { deleteResource } from "@/lib/actions/resources";
 import { getErrorMessage, formatFileType, formatFileSize } from "@/lib/utils";
 import { isDriveHosted } from "@/lib/drive";
+import { isLinkOnlyResource } from "@/lib/links";
 import { FileGlyph, withExtension } from "./ResourcePreview";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 
@@ -95,6 +96,8 @@ export default function ResourceActions({
      download errors (interstitials, rate limits, huge files). Drive has its
      own viewer; hand off with a plain link instead of proxying bytes. */
   const driveHosted = isDriveHosted(fileType, fileUrl);
+  /* YouTube/website resources have no bytes to download — same hand-off. */
+  const openExternally = driveHosted || isLinkOnlyResource(fileType);
 
   /* ------------- Download (same-origin proxy, friendly filename) -------------
 
@@ -250,11 +253,12 @@ export default function ResourceActions({
           </div>
         </div>
 
-        {/* Actions — Drive resources get an Open hand-off link (new tab,
-            no proxy fetch → no download error); everything else keeps the
-            same-origin download. Both share the primary-pill style. */}
+        {/* Actions — external resources (Drive, YouTube, website) get an
+            Open hand-off link (new tab, no proxy fetch → no download error);
+            everything else keeps the same-origin download. Both share the
+            primary-pill style. */}
         <div className="space-y-3 px-5 py-4">
-          {driveHosted ? (
+          {openExternally ? (
             <a
               href={fileUrl}
               target="_blank"

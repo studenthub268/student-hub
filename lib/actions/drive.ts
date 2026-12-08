@@ -14,53 +14,39 @@ import {
   isDriveFolderLink,
   parseDriveFolderLink,
   checkDriveFolder,
+  DRIVE_FOLDER_TYPE,
 } from "@/lib/drive";
+import {
+  YOUTUBE_FILE_TYPE,
+  WEBSITE_FILE_TYPE,
+  isHttpUrl,
+  isYoutubeLink,
+  normalizeLinkInput,
+  parseYoutubeLink,
+} from "@/lib/links";
+import { checkWebsiteLink } from "@/lib/links-server";
 
-/**
- * Validate a pasted Google Drive link and probe it live.
- *
- * Called from the upload form as the uploader types (debounced) so a
- * private or malformed link is flagged while they can still fix it — the
- * resource creation path re-verifies server-side, so this is UX, not the
- * security boundary.
- *
- * Returns the direct-download URL for the client plus best-effort
- * filename/size harvested from response headers (the form pre-fills the
- * size chip from it), or a user-facing error string.
- */
-export async function probeDriveLink(url: string): Promise<
+export type LinkKind = "drive-file" | "drive-folder" | "youtube" | "website";
+
+export type LinkProbeResult =
   | {
       ok: true;
+      kind: LinkKind;
       directUrl: string;
       fileName: string | null;
       fileSize: number | null;
       fileType: string | null;
     }
-  | { ok: false; error: string }
-> {
-  const parsedInput = z.string().url().max(2000).safeParse(url);
-  if (!parsedInput.success) {
-    return { ok: false, error: "That doesn't look like a valid URL." };
-  }
+  | { ok: false; error: string };
 
-  const session = await auth();
-  // The upload page requires sign-in; key the throttle on the user, not IP,
-  // so NAT'd classmates don't share (or exhaust) one bucket.
-  if (session?.user?.id) {
-    if (!(await checkRateLimit(`drive-probe:${session.user.id}`, 20, 60))) {
-      return { ok: false, error: "Too many checks — wait a minute and try again." };
-    }
-  } else {
-    return { ok: false, error: "Sign in to upload resources." };
-  }
-
-  if (!isDriveLink(parsedInput.data)) {
-    return { ok: false, error: "Paste a link from drive.google.com." };
-  }
-
+/**
+ * Validate one pasted Drive link and probe it live (no auth/rate limit — the
+ * shared entry point below owns those).
+ */
+async function probeDriveLinkCore(url: string): Promise<LinkProbeResult> {
   /* ---- Folder links: a different shape with its own probe. ---- */
-  if (isDriveFolderLink(parsedInput.data)) {
-    const folder = parseDriveFolderLink(parsedInput.data);
+  if (isDriveFolderLink(url)) {
+    const folder = parseDriveFolderLink(url);
     if (!folder) {
       return { ok: false, error: "Couldn't find a folder in that link — copy it from Drive's Share → Copy link." };
     }
@@ -68,21 +54,22 @@ export async function probeDriveLink(url: string): Promise<
     if (problem) return { ok: false, error: problem };
     return {
       ok: true,
+      kind: "drive-folder",
       directUrl: folder.url,
       fileName: folderName,
       fileSize: null,
-      fileType: "external/drive-folder",
+      fileType: DRIVE_FOLDER_TYPE,
     };
   }
 
-  if (isEditableDocsLink(parsedInput.data)) {
+  if (isEditableDocsLink(url)) {
     return {
       ok: false,
       error:
         "Google Docs/Sheets/Slides links can't be downloaded. Use File → Download → PDF in Docs, then share the PDF file.",
     };
   }
-  const parsed = parseDriveLink(parsedInput.data);
+  const parsed = parseDriveLink(url);
   if (!parsed) {
     return {
       ok: false,
@@ -95,7 +82,7 @@ export async function probeDriveLink(url: string): Promise<
   if (problem) return { ok: false, error: problem };
 
   // Second fetch for metadata: the probe used a 1-byte Range request and
-  // returned nothing reusable; a HEAD is cheap and yields the headers.
+  // returned nothing reusable; another tiny range yields the headers.
   try {
     const res = await fetch(driveDirectDownloadUrl(parsed.fileId), {
       method: "GET",
@@ -105,6 +92,7 @@ export async function probeDriveLink(url: string): Promise<
     const { fileName, fileSize, mimeType } = driveMetaFromResponse(res);
     return {
       ok: true,
+      kind: "drive-file",
       directUrl: driveDirectDownloadUrl(parsed.fileId),
       fileName,
       fileSize,
@@ -114,10 +102,102 @@ export async function probeDriveLink(url: string): Promise<
     // Link verified fine above; metadata is optional — return without it.
     return {
       ok: true,
+      kind: "drive-file",
       directUrl: driveDirectDownloadUrl(parsed.fileId),
       fileName: null,
       fileSize: null,
       fileType: null,
     };
   }
+}
+
+/**
+ * Validate a pasted link and probe it live.
+ *
+ * Accepts any public link:
+ *  - Google Drive file/folder → verified through Drive's own endpoints,
+ *  - YouTube video → video id extracted (title harvested best-effort),
+ *  - anything else → checked for reachability.
+ *
+ * Called from the upload form as the uploader types (debounced) so a private
+ * or malformed link is flagged while they can still fix it — the resource
+ * creation path re-verifies server-side, so this is UX, not the security
+ * boundary.
+ */
+export async function probeResourceLink(rawUrl: string): Promise<LinkProbeResult> {
+  const url = normalizeLinkInput(rawUrl);
+
+  if (!url) {
+    return { ok: false, error: "Paste a link first." };
+  }
+  if (!isHttpUrl(url)) {
+    return { ok: false, error: "Paste a full link starting with http:// or https://." };
+  }
+  const parsedInput = z.string().url().max(2000).safeParse(url);
+  if (!parsedInput.success) {
+    return { ok: false, error: "That doesn't look like a valid link." };
+  }
+  const link = parsedInput.data;
+
+  const session = await auth();
+  // The upload page requires sign-in; key the throttle on the user, not IP,
+  // so NAT'd classmates don't share (or exhaust) one bucket.
+  if (session?.user?.id) {
+    if (!(await checkRateLimit(`link-probe:${session.user.id}`, 20, 60))) {
+      return { ok: false, error: "Too many checks — wait a minute and try again." };
+    }
+  } else {
+    return { ok: false, error: "Sign in to upload resources." };
+  }
+
+  /* ---- Google Drive: file or folder. ---- */
+  if (isDriveLink(link)) {
+    return probeDriveLinkCore(link);
+  }
+
+  /* ---- YouTube: extract the video id; harvest the title when oEmbed
+     answers (it usually does and needs no key). ---- */
+  if (isYoutubeLink(link)) {
+    const youtube = parseYoutubeLink(link)!;
+    let title: string | null = null;
+    try {
+      const res = await fetch(
+        `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(youtube.watchUrl)}`,
+        { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000) }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { title?: unknown };
+        if (typeof data.title === "string" && data.title.trim()) {
+          title = data.title.trim().slice(0, 120);
+        }
+      }
+    } catch {
+      // Title is a convenience — the link itself is already valid.
+    }
+    return {
+      ok: true,
+      kind: "youtube",
+      directUrl: youtube.watchUrl,
+      fileName: title,
+      fileSize: null,
+      fileType: YOUTUBE_FILE_TYPE,
+    };
+  }
+
+  /* ---- Any other website / web page. ---- */
+  const problem = await checkWebsiteLink(link);
+  if (problem) return { ok: false, error: problem };
+
+  let host: string | null = null;
+  try {
+    host = new URL(link).hostname.replace(/^www\./, "");
+  } catch {}
+  return {
+    ok: true,
+    kind: "website",
+    directUrl: link,
+    fileName: host,
+    fileSize: null,
+    fileType: WEBSITE_FILE_TYPE,
+  };
 }

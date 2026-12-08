@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { Upload, Heart, Calendar, ArrowRight, FileText, Download } from "lucide-react";
-import { ResourceCard } from "@/components/resources/ResourceCard";
+import { ResourceCard, type ResourceCardResource } from "@/components/resources/ResourceCard";
 import { Avatar } from "@/components/ui/Avatar";
-import { Resource, User } from "@/lib/db/schema";
+import type { User } from "@/lib/db/schema";
 
 interface ProfileContentProps {
   profile: User | null;
-  resources: Resource[];
+  resources: ResourceCardResource[];
   totalLikes: number;
 }
 

@@ -4,16 +4,11 @@ import { useState, useTransition, useRef, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, Filter, ChevronDown, ArrowDownWideNarrow } from "lucide-react";
 import { SUBJECTS, RESOURCE_TYPES } from "@/lib/constants";
-import { ResourceCard } from "@/components/resources/ResourceCard";
+import { ResourceCard, type ResourceCardResource } from "@/components/resources/ResourceCard";
 import { CardSkeletonBatch } from "@/components/resources/CardSkeleton";
-import type { Resource } from "@/lib/db/schema";
-
-interface BrowseResource extends Resource {
-  uploader?: { name: string | null } | null;
-}
 
 interface BrowseContentProps {
-  resources: BrowseResource[];
+  resources: ResourceCardResource[];
   typeCounts: Record<string, number>;
   subjectCounts: Record<string, number>;
   total: number;

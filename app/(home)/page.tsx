@@ -6,8 +6,8 @@ import { LiveStats } from "@/components/ui/LiveStats";
 import { QuoteCard } from "@/components/ui/QuoteCard";
 import { ContributeCta } from "@/components/ui/ContributeCta";
 import { db } from "@/lib/db";
-import { resources, users } from "@/lib/db/schema";
-import { desc, eq } from "drizzle-orm";
+import { resources } from "@/lib/db/schema";
+import { desc } from "drizzle-orm";
 
 // Cache at CDN/edge for 60s, serve stale for up to 5min while revalidating
 export const revalidate = 60;
@@ -26,26 +26,15 @@ async function getRecentResources() {
       .select({
         id: resources.id,
         title: resources.title,
-        description: resources.description,
         type: resources.type,
         subject: resources.subject,
         fileUrl: resources.fileUrl,
-        fileKey: resources.fileKey,
         fileType: resources.fileType,
         fileSize: resources.fileSize,
-        uploaderId: resources.uploaderId,
-        professor: resources.professor,
-        author: resources.author,
         department: resources.department,
-        downloads: resources.downloads,
         likes: resources.likes,
-        uploadKey: resources.uploadKey,
-        createdAt: resources.createdAt,
-        thumbnail: resources.thumbnail,
-        uploader: { name: users.name },
       })
       .from(resources)
-      .leftJoin(users, eq(resources.uploaderId, users.id))
       .orderBy(desc(resources.createdAt))
       // Three: the home section is a teaser, not a feed — Browse owns the
       // full list. Matches the 3-up desktop row; on tablet the same three

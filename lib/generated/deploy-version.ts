@@ -2,6 +2,6 @@
 // DEPLOY_VERSION changes on every deploy (see /api/version and
 // components/DeployWatcher.tsx); POLICY_VERSION and LAST_UPDATED follow
 // package.json version + its last commit date.
-export const DEPLOY_VERSION = "3bed80f9ab60";
-export const POLICY_VERSION = "0.2.32";
-export const LAST_UPDATED = "October 15, 2026";
+export const DEPLOY_VERSION = "e826e6621db4";
+export const POLICY_VERSION = "0.2.35";
+export const LAST_UPDATED = "October 18, 2026";

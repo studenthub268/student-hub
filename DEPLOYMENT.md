@@ -79,6 +79,53 @@ vercel --prod   # production
 - [ ] Resend webhook points at `https://your-app.vercel.app/api/webhooks/resend`
 - [ ] Admin panel is reachable only for your admin emails
 - [ ] `robots.txt` and `sitemap.xml` reflect the production domain
+- [ ] TLS still negotiates hybrid post-quantum key exchange and serves a valid certificate — re-run the checks below after every deploy and after pointing a custom domain at the app
+
+### Checking TLS (post-quantum) and the certificate
+
+Paste the actual hostname into `DOMAIN` (the `*.vercel.app` URL or your custom domain).
+The `X25519MLKEM768` probe needs **OpenSSL 3.5+** — check with `openssl version`. On an older
+client the group is unknown and the handshake fails before reaching the server; that's a
+local tool limitation, not a TLS problem on the site (browsers negotiate it on their own).
+
+```bash
+DOMAIN=student-hub-uet.vercel.app   # replace with the deployed / custom domain
+
+# 1. Hybrid post-quantum key exchange.
+#    Expect: "Negotiated TLS1.3 group: X25519MLKEM768"
+openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" -tls1_3 -groups X25519MLKEM768 </dev/null 2>&1 \
+  | grep -Ei "Negotiated TLS1.3 group|Cipher is|Peer signature"
+
+# 2. Certificate issuer, subject, expiry and key type.
+#    Expect: issuer=<your CA>, subject=CN=$DOMAIN, notAfter in the future
+openssl s_client -connect "$DOMAIN:443" -servername "$DOMAIN" </dev/null 2>/dev/null \
+  | openssl x509 -noout -issuer -subject -enddate -text \
+  | grep -E "issuer=|subject=|notAfter|Public Key Algorithm|Public-Key|Signature Algorithm"
+```
+
+What the output should say:
+
+| Line | Expected |
+|---|---|
+| `Negotiated TLS1.3 group` | `X25519MLKEM768` — hybrid X25519 + ML-KEM-768 (falls back to `X25519` only for clients without ML-KEM) |
+| `Cipher is` | `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384` or `TLS_CHACHA20_POLY1305_SHA256` |
+| `issuer=` | `Google Trust Services` on a Vercel-managed cert, your own CA for an uploaded certificate |
+| `subject=` | `CN=*.vercel.app` for the Vercel URL, `CN=<your domain>` for a custom domain |
+| `Public Key Algorithm` | `rsaEncryption` / `Public-Key: (2048 bit)` until a Vercel cert renews to `id-ecPublicKey` / `Public-Key: (384 bit)` (ECDSA P-384); a P-384 certificate is only guaranteed if you install one yourself |
+| `notAfter` | Always in the future — Vercel renews managed certificates automatically |
+
+Notes:
+
+- **These are edge/CA settings, not app code.** The Next.js app never configures TLS; Vercel's
+  edge terminates HTTPS. Vercel offers `X25519MLKEM768` by default and rotates managed
+  certificates to ECDSA P-384 as they renew — nothing to set in this repo.
+- **Custom domain:** after adding it under **Settings → Domains**, run both commands against
+  the custom hostname — it gets its own certificate. Let's Encrypt (Vercel's default issuer)
+  only issues ECDSA P-256, so a P-384 key means a commercial CA or your own PKI uploaded as a
+  custom certificate.
+- **Self-hosted / another TLS terminator** (nginx, Cloudflare, a load balancer): enable the
+  hybrid group on the terminator, e.g. nginx `ssl_ecdh_curve X25519MLKEM768:X25519:P-256;`
+  (OpenSSL 3.5+), and install a P-384 ECDSA certificate there.
 
 ## 7. Raising the file size ceiling
 

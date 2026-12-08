@@ -39,6 +39,9 @@ const MIME_LABELS: Record<string, string> = {
   "external/drive": "DRIVE",
   // Drive folder resource — a folder link, previewed as an inline listing.
   "external/drive-folder": "FOLDER",
+  // Generic external links — see lib/links.ts.
+  "external/youtube": "VIDEO",
+  "external/website": "LINK",
 };
 
 export function formatFileType(fileType: string | null | undefined): string {

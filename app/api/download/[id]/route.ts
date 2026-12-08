@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { checkRateLimit } from "@/lib/actions/rate-limit";
 import { getRequestIpFromHeaders } from "@/lib/ip-block";
 import { isDriveHosted, DRIVE_FOLDER_TYPE } from "@/lib/drive";
+import { isHttpUrl, isLinkOnlyResource } from "@/lib/links";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Drive file ids: 28–33 chars of [A-Za-z0-9_-]. Guard on shape so a legacy
@@ -58,6 +59,28 @@ export async function GET(
     // Folder resources: no bytes to stream — redirect to the folder itself.
     // The share URL (file_url) is the human landing page; the browser
     // follows the redirect and Drive renders its folder view.
+    try {
+      await db
+        .update(resources)
+        .set({ downloads: sql`${resources.downloads} + 1` })
+        .where(eq(resources.id, id));
+    } catch (error) {
+      console.error("Failed to record download:", error);
+    }
+    return NextResponse.redirect(resource.fileUrl, {
+      status: 302,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
+
+  // Plain external links (YouTube video / website) have no bytes to stream:
+  // send the browser to the linked page itself. No id shape to validate —
+  // the stored URL is http(s), checked here so a bad row can't redirect to
+  // a non-web scheme.
+  if (isLinkOnlyResource(resource.fileType)) {
+    if (!isHttpUrl(resource.fileUrl)) {
+      return new NextResponse("Link unavailable", { status: 404 });
+    }
     try {
       await db
         .update(resources)

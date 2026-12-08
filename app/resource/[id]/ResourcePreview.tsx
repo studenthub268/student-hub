@@ -3,10 +3,17 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
-import { ExternalLink, File, FileImage, FileText, Folder, HardDrive, Maximize2, Minimize2, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ExternalLink, File, FileImage, FileText, Folder, Globe, HardDrive, Maximize2, Minimize2, Play, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { formatFileType, formatFileSize } from "@/lib/utils";
 import { isDriveHosted, DRIVE_FILE_TYPE, DRIVE_FOLDER_TYPE, driveEmbeddedFolderUrl, parseDriveFolderLink } from "@/lib/drive";
+import {
+  WEBSITE_FILE_TYPE,
+  YOUTUBE_FILE_TYPE,
+  isYoutubeLink,
+  parseYoutubeLink,
+  youtubeEmbedUrl,
+} from "@/lib/links";
 import { saveResourceThumbnail } from "@/lib/actions/resources";
 import { resizeThumbnail } from "@/lib/pdf-thumbnail";
 
@@ -72,7 +79,16 @@ export default function ResourcePreview({
   const isVideo = fileType?.startsWith("video/") ?? false;
   const isPDF = fileType?.includes("pdf") ?? false;
   const isImage = fileType?.includes("image") ?? false;
-  const isPreviewable = isPDF || isImage || isFolder || isVideo;
+  /* Generic external links: a YouTube video embeds in an iframe; any other
+     website has no trustworthy inline renderer (most sites block framing),
+     so it gets a hand-off card instead. */
+  const youtube =
+    fileType === YOUTUBE_FILE_TYPE || isYoutubeLink(fileUrl)
+      ? parseYoutubeLink(fileUrl)
+      : null;
+  const isYoutube = Boolean(youtube);
+  const isWebsite = fileType === WEBSITE_FILE_TYPE;
+  const isPreviewable = isPDF || isImage || isFolder || isVideo || isYoutube;
   // Folder resources store the folder id in fileKey — but this component
   // doesn't receive it, so re-parse the share URL (same shape the uploader
   // pasted; the server saved the canonical /drive/folders/<id> form).
@@ -116,9 +132,9 @@ export default function ResourcePreview({
       setPdfOpen(true);
       return;
     }
-    if (isFolder) {
-      // The inline iframe IS the viewer; on phones the Drive listing is
-      // cramped inside the stage, so expand = fullscreen iframe when the
+    if (isFolder || isYoutube) {
+      // The inline iframe IS the viewer; on phones the Drive listing / video
+      // is cramped inside the stage, so expand = fullscreen iframe when the
       // platform supports it.
       const el = document.getElementById("preview-stage");
       if (el && fullscreenSupported) el.requestFullscreen().catch(() => {});
@@ -255,14 +271,16 @@ export default function ResourcePreview({
                       ? "Open PDF in full viewer"
                       : isFolder
                         ? "Expand folder view"
-                        : isVideo
-                          ? "Play video fullscreen"
-                          : isFullscreen
-                            ? "Exit fullscreen"
-                            : "View fullscreen"
+                        : isYoutube
+                          ? "Expand video"
+                          : isVideo
+                            ? "Play video fullscreen"
+                            : isFullscreen
+                              ? "Exit fullscreen"
+                              : "View fullscreen"
                 }
               >
-                {!isImage && !isPDF && !isFolder && !isVideo && isFullscreen
+                {!isImage && !isPDF && !isFolder && !isVideo && !isYoutube && isFullscreen
                   ? <Minimize2 size={15} strokeWidth={2.25} aria-hidden />
                   : <Maximize2 size={15} strokeWidth={2.25} aria-hidden />}
               </button>
@@ -313,6 +331,17 @@ export default function ResourcePreview({
                 title={`Files in ${title}`}
                 loading="lazy"
                 className="h-full w-full border-0 bg-surface"
+              />
+            ) : isYoutube && youtube ? (
+              // YouTube video: privacy-enhanced embed (youtube-nocookie) so the
+              // page itself sets no tracking cookies just by being opened.
+              <iframe
+                src={youtubeEmbedUrl(youtube.videoId)}
+                title={title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                loading="lazy"
+                className="h-full w-full border-0 bg-black"
               />
             ) : isVideo ? (
               // Drive-hosted (or R2) video: the direct URL streams H.264/VP9
@@ -403,6 +432,28 @@ export default function ResourcePreview({
                   )}
                 </span>
               </button>
+            ) : isWebsite ? (
+              // Website link: the resource lives on another site. Most sites
+              // refuse to be framed, so hand off with a clear button instead
+              // of an iframe that would render blank.
+              <a
+                href={fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex h-full w-full flex-col items-center justify-center px-6 text-center transition-colors hover:bg-surface-muted"
+              >
+                <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-ink bg-accent text-accent-contrast">
+                  <Globe size={28} strokeWidth={1.75} aria-hidden />
+                </div>
+                <p className="mt-5 text-lg font-bold text-foreground">Hosted on another website</p>
+                <p className="mt-1.5 max-w-xs text-sm font-medium text-foreground/60">
+                  This resource lives on an external site — open it in a new tab.
+                </p>
+                <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-surface px-4 py-2 text-xs font-bold uppercase tracking-wider text-foreground">
+                  Open link
+                  <ExternalLink size={13} strokeWidth={2.25} aria-hidden />
+                </span>
+              </a>
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
                 <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-ink bg-surface">
@@ -688,10 +739,14 @@ export function FileGlyph({
       ? Folder
       : fileType === DRIVE_FILE_TYPE
         ? HardDrive
-        : fileType?.includes("pdf")
-          ? FileText
-          : fileType?.includes("image")
-            ? FileImage
-            : File;
+        : fileType === YOUTUBE_FILE_TYPE
+          ? Play
+          : fileType === WEBSITE_FILE_TYPE
+            ? Globe
+            : fileType?.includes("pdf")
+              ? FileText
+              : fileType?.includes("image")
+                ? FileImage
+                : File;
   return <Icon size={size} strokeWidth={strokeWidth} className={className} aria-hidden />;
 }

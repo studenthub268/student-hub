@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useDropzone } from "react-dropzone";
-import { Upload, File, X, AlertTriangle, Link as LinkIcon, HardDrive, Loader2, CheckCircle2, XCircle } from "lucide-react";
+import { Upload, File, X, AlertTriangle, Link as LinkIcon, Link2, Loader2, CheckCircle2, XCircle } from "lucide-react";
 import { toast } from "react-hot-toast";
 import {
   notify,
@@ -14,7 +14,7 @@ import { MAX_FILE_SIZE, MAX_FILE_SIZE_MB } from "@/lib/uploads";
 import { DRIVE_FILE_TYPE } from "@/lib/drive";
 import { formatFileSize, formatFileType, getErrorMessage } from "@/lib/utils";
 import { uploadResource, checkDuplicateResources } from "@/lib/actions/resources";
-import { probeDriveLink } from "@/lib/actions/drive";
+import { probeResourceLink, type LinkKind } from "@/lib/actions/drive";
 import { usePresence } from "@/components/ui/usePresence";
 import Link from "next/link";
 
@@ -50,21 +50,22 @@ export default function UploadForm() {
     return () => document.removeEventListener("keydown", onKey);
   }, [showDuplicateWarning, isUploading]);
 
-  /* ---- Drive-link mode: file source toggle + pasted-link state. ----
+  /* ---- Link mode: file source toggle + pasted-link state. ----
      Two ways to contribute: upload the file here (≤4 MB, stored in the
-     platform's R2 bucket) or host it on your own Google Drive (any size,
-     link verified at save time). Drive state is its own little machine:
-     raw link text, probe status (idle/probing/ok/error), and the
-     probe-reported metadata used to pre-fill type/size. */
-  const [source, setSource] = useState<"r2" | "drive">("r2");
-  const [driveUrl, setDriveUrl] = useState("");
-  const [driveProbe, setDriveProbe] = useState<
-    | { status: "idle"; fileName: null; fileSize: null; fileType: null }
-    | { status: "probing"; fileName: null; fileSize: null; fileType: null }
-    | { status: "ok"; fileName: string | null; fileSize: number | null; fileType: string | null }
-    | { status: "error"; message: string; fileName: null; fileSize: null; fileType: null }
-  >({ status: "idle", fileName: null, fileSize: null, fileType: null });
-  const driveProbeSeq = useRef(0);
+     platform's R2 bucket) or paste ANY public link — a Google Drive file or
+     folder, a YouTube video, or any website — verified at save time. Link
+     state is its own little machine: raw link text, probe status
+     (idle/probing/ok/error), the probe-reported kind, and the metadata used
+     to pre-fill type/size. */
+  const [source, setSource] = useState<"r2" | "link">("r2");
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkProbe, setLinkProbe] = useState<
+    | { status: "idle"; kind: null; fileName: null; fileSize: null; fileType: null }
+    | { status: "probing"; kind: null; fileName: null; fileSize: null; fileType: null }
+    | { status: "ok"; kind: LinkKind; fileName: string | null; fileSize: number | null; fileType: string | null }
+    | { status: "error"; message: string; kind: null; fileName: null; fileSize: null; fileType: null }
+  >({ status: "idle", kind: null, fileName: null, fileSize: null, fileType: null });
+  const linkProbeSeq = useRef(0);
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     if (acceptedFiles && acceptedFiles.length > 0) {
@@ -97,43 +98,44 @@ export default function UploadForm() {
 
   const [uploadProgress, setUploadProgress] = useState(0);
 
-  /* Debounced live probe of the pasted Drive link: 800ms after typing
-     stops, validate server-side and (on success) harvest filename/size
-     for the type/size chips. All state changes happen inside the debounced
-     callback (not synchronously in the effect body), and every run bumps a
-     sequence counter so only the latest probe's result may land — a race
-     from fast typing can't overwrite a newer probe. */
+  /* Debounced live probe of the pasted link: 800ms after typing stops,
+     validate server-side (Drive / YouTube / website) and (on success)
+     harvest filename/size for the chips. All state changes happen inside the
+     debounced callback (not synchronously in the effect body), and every run
+     bumps a sequence counter so only the latest probe's result may land — a
+     race from fast typing can't overwrite a newer probe. */
   useEffect(() => {
-    if (source !== "drive") return;
-    const trimmed = driveUrl.trim();
-    const seq = ++driveProbeSeq.current;
+    if (source !== "link") return;
+    const trimmed = linkUrl.trim();
+    const seq = ++linkProbeSeq.current;
     const timer = setTimeout(async () => {
-      if (driveProbeSeq.current !== seq) return; // superseded while waiting
+      if (linkProbeSeq.current !== seq) return; // superseded while waiting
       if (!trimmed) {
-        setDriveProbe({ status: "idle", fileName: null, fileSize: null, fileType: null });
+        setLinkProbe({ status: "idle", kind: null, fileName: null, fileSize: null, fileType: null });
         return;
       }
-      setDriveProbe({ status: "probing", fileName: null, fileSize: null, fileType: null });
+      setLinkProbe({ status: "probing", kind: null, fileName: null, fileSize: null, fileType: null });
       try {
-        const result = await probeDriveLink(trimmed);
-        if (driveProbeSeq.current !== seq) return; // stale — newer probe in flight
+        const result = await probeResourceLink(trimmed);
+        if (linkProbeSeq.current !== seq) return; // stale — newer probe in flight
         if (result.ok) {
-          setDriveProbe({
+          setLinkProbe({
             status: "ok",
+            kind: result.kind,
             fileName: result.fileName,
             fileSize: result.fileSize,
             fileType: result.fileType,
           });
         } else {
-          setDriveProbe({ status: "error", message: result.error, fileName: null, fileSize: null, fileType: null });
+          setLinkProbe({ status: "error", message: result.error, kind: null, fileName: null, fileSize: null, fileType: null });
         }
       } catch {
-        if (driveProbeSeq.current !== seq) return;
-        setDriveProbe({ status: "error", message: "Couldn't check that link — try again.", fileName: null, fileSize: null, fileType: null });
+        if (linkProbeSeq.current !== seq) return;
+        setLinkProbe({ status: "error", message: "Couldn't check that link — try again.", kind: null, fileName: null, fileSize: null, fileType: null });
       }
     }, 800);
     return () => clearTimeout(timer);
-  }, [driveUrl, source]);
+  }, [linkUrl, source]);
 
   // Idempotency key: one stable UUID per logical upload, shared by the file
   // PUT and the resource insert. A retry after a lost response (flaky mobile
@@ -186,7 +188,7 @@ export default function UploadForm() {
   const doUpload = async () => {
     if (uploadInFlightRef.current) return;
     if (source === "r2" && !file) return;
-    if (source === "drive" && driveProbe.status !== "ok") return;
+    if (source === "link" && linkProbe.status !== "ok") return;
     // Re-entry guard: the duplicate-warning modal's "Upload anyway" used to
     // fire this twice (click handler + implicit form submit) — and a rapid
     // double-click here can still race React's disabled state.
@@ -202,13 +204,13 @@ export default function UploadForm() {
 
     try {
       let result;
-      if (source === "drive") {
-        /* Drive mode: no file transfer at all — save the resource row
-           pointing at the verified Drive link. file_key carries the Drive
-           file id, file_url the direct-download URL; the download route and
-           resource page branch on that shape. The probe already verified
-           the link server-side; the action re-verifies as the gate. */
-        const trimmed = driveUrl.trim();
+      if (source === "link") {
+        /* Link mode: no file transfer at all — save the resource row pointing
+           at the verified public link. For Drive, file_key carries the file
+           id; for a YouTube video the id; for a website the host marker.
+           The server normalizes all of it. The probe already verified the
+           link; the action re-verifies as the authoritative gate. */
+        const trimmed = linkUrl.trim();
         result = await uploadResource({
           title,
           description,
@@ -218,15 +220,15 @@ export default function UploadForm() {
           author: type === "book" ? author.trim() || undefined : undefined,
           department: department.trim() || undefined,
           file_url: trimmed,
-          file_key: trimmed, // replaced by the real file id server-side
-          // Real MIME when the probe harvested one (PDF/ZIP/video… — powers
-          // the type chip on cards); the synthetic marker renders as "DRIVE"
-          // when the type couldn't be determined. Either way it disables
-          // inline viewers via the preview component's isDrive check.
-          file_type: driveProbe.fileType ?? DRIVE_FILE_TYPE,
-          file_size: driveProbe.fileSize ?? undefined,
+          file_key: trimmed, // replaced by the canonical id/marker server-side
+          // Real MIME when the probe harvested one (Drive PDF/ZIP/video… —
+          // powers the type chip on cards); synthetic markers render as
+          // "DRIVE" / "VIDEO" / "LINK" otherwise. Either way it disables
+          // byte proxying for the resource page.
+          file_type: linkProbe.fileType ?? DRIVE_FILE_TYPE,
+          file_size: linkProbe.fileSize ?? undefined,
           uploadId: uploadIdRef.current,
-          source: "drive",
+          source: "link",
         });
       } else {
         // Non-null here is guaranteed by handleSubmit's file check (the only
@@ -290,11 +292,11 @@ export default function UploadForm() {
         return;
       }
     } else {
-      if (driveProbe.status !== "ok") {
+      if (linkProbe.status !== "ok") {
         toast.error(
-          driveProbe.status === "error"
-            ? driveProbe.message
-            : "Paste your Drive link and wait for it to be verified first."
+          linkProbe.status === "error"
+            ? linkProbe.message
+            : "Paste a link and wait for it to be verified first."
         );
         return;
       }
@@ -425,11 +427,11 @@ export default function UploadForm() {
       <div>
         <label className="mb-2 block text-sm font-bold text-foreground tracking-wider">File <span className="text-danger">*</span></label>
 
-        {/* Source toggle: upload to the platform's storage, or link a file
-            or folder from your own Google Drive (any size — no 4MB cap).
-            Mobile: full-height tap targets (min-h-12 ≈ 48px, Apple/Google's
-            minimum), evenly split so neither pill wraps at 320px, and
-            gap-1.5 icon-to-label so "Google Drive link" fits one line. */}
+        {/* Source toggle: upload to the platform's storage, or paste any
+            public link — Google Drive (file or folder), a YouTube video, or
+            any website (no 4MB cap). Mobile: full-height tap targets
+            (min-h-12 ≈ 48px, Apple/Google's minimum), evenly split so neither
+            pill wraps at 320px. */}
         <div className="mb-4 grid grid-cols-2 gap-2.5 sm:gap-3">
           <button
             type="button"
@@ -446,65 +448,70 @@ export default function UploadForm() {
           </button>
           <button
             type="button"
-            onClick={() => setSource("drive")}
-            aria-pressed={source === "drive"}
+            onClick={() => setSource("link")}
+            aria-pressed={source === "link"}
             className={`flex min-h-12 items-center justify-center gap-1.5 sm:gap-2 rounded-full border-2 px-3 sm:px-4 py-2.5 text-sm font-bold transition-all ${
-              source === "drive"
+              source === "link"
                 ? "border-ink bg-accent text-accent-contrast shadow-hard-sm"
                 : "border-ink bg-surface text-foreground hover:bg-surface-muted"
             }`}
           >
-            <HardDrive size={16} strokeWidth={2.25} className="shrink-0" aria-hidden />
-            <span className="whitespace-nowrap">Drive link</span>
+            <Link2 size={16} strokeWidth={2.25} className="shrink-0" aria-hidden />
+            <span className="whitespace-nowrap">Paste link</span>
           </button>
         </div>
 
-        {source === "drive" ? (
+        {source === "link" ? (
           <div className="rounded-[1rem] border-2 border-ink bg-surface p-4 shadow-hard-sm">
-            <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-foreground/70" htmlFor="drive-url">
-              Drive share link
+            <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-foreground/70" htmlFor="resource-link">
+              Public link
             </label>
             <input
-              id="drive-url"
+              id="resource-link"
               type="url"
-              value={driveUrl}
-              onChange={(e) => setDriveUrl(e.target.value)}
-              placeholder="https://drive.google.com/file/d/…/view?usp=sharing"
+              value={linkUrl}
+              onChange={(e) => setLinkUrl(e.target.value)}
+              placeholder="https://youtube.com/watch?v=… or https://drive.google.com/… or any website"
               autoComplete="off"
               spellCheck={false}
               className="flex h-14 w-full rounded-xl border-2 border-ink bg-surface px-4 text-base font-medium shadow-hard-sm placeholder:text-foreground/60 focus:outline-none focus:shadow-hard transition-all"
             />
             <p className="mt-2 text-xs font-medium text-foreground/60">
-              In Google Drive: right-click the file or folder → <strong>Share</strong> →
-              set “General access” to <strong>Anyone with the link</strong> → Copy link.
-              Folders work too — they preview as a file list. Any file size —
-              it streams straight from Drive, and your Drive storage is used,
-              not the site&apos;s.
+              Paste any public link — a <strong>YouTube video</strong>, a
+              <strong> Google Drive</strong> file or folder, or any
+              <strong> website</strong>. For Drive, right-click the file or
+              folder → <strong>Share</strong> → set “General access” to
+              <strong> Anyone with the link</strong> → Copy link. No upload
+              size limit — nothing is stored on the site.
             </p>
 
             {/* Probe status: live feedback while the uploader can still fix
                 a private or malformed link. */}
             <div className="mt-3" aria-live="polite">
-              {driveProbe.status === "probing" && (
+              {linkProbe.status === "probing" && (
                 <p className="flex items-center gap-2 text-sm font-bold text-foreground/60">
                   <Loader2 size={15} className="animate-spin" aria-hidden />
                   Checking the link…
                 </p>
               )}
-              {driveProbe.status === "ok" && (
-                <p className="flex items-center gap-2 text-sm font-bold text-success">
-                  <CheckCircle2 size={15} aria-hidden />
-                  {driveProbe.fileType === "external/drive-folder"
-                    ? `Folder verified${driveProbe.fileName ? ` · ${driveProbe.fileName}` : ""}`
-                    : `Link verified${
-                        driveProbe.fileType ? ` · ${formatFileType(driveProbe.fileType)}` : ""
-                      }${driveProbe.fileSize ? ` · ${formatFileSize(driveProbe.fileSize)}` : ""}`}
+              {linkProbe.status === "ok" && (
+                <p className="flex items-start gap-2 text-sm font-bold text-success">
+                  <CheckCircle2 size={15} className="mt-0.5 shrink-0" aria-hidden />
+                  {linkProbe.kind === "drive-folder"
+                    ? `Drive folder verified${linkProbe.fileName ? ` · ${linkProbe.fileName}` : ""}`
+                    : linkProbe.kind === "youtube"
+                      ? `YouTube video verified${linkProbe.fileName ? ` · ${linkProbe.fileName}` : ""}`
+                      : linkProbe.kind === "website"
+                        ? `Website link verified${linkProbe.fileName ? ` · ${linkProbe.fileName}` : ""}`
+                        : `Drive file verified${
+                            linkProbe.fileType ? ` · ${formatFileType(linkProbe.fileType)}` : ""
+                          }${linkProbe.fileSize ? ` · ${formatFileSize(linkProbe.fileSize)}` : ""}`}
                 </p>
               )}
-              {driveProbe.status === "error" && (
+              {linkProbe.status === "error" && (
                 <p className="flex items-start gap-2 text-sm font-bold text-danger">
                   <XCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
-                  {driveProbe.message}
+                  {linkProbe.message}
                 </p>
               )}
             </div>
@@ -560,10 +567,10 @@ export default function UploadForm() {
         <button
           type="submit"
           className="w-full text-lg h-16 rounded-full border-2 border-ink bg-ink on-ink font-bold tracking-wider hover:-translate-y-1 hover:bg-ink hover:shadow-hard-accent transition-all disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none"
-          disabled={isUploading || (source === "r2" ? !file : driveProbe.status !== "ok")}
+          disabled={isUploading || (source === "r2" ? !file : linkProbe.status !== "ok")}
         >
           {isUploading
-            ? source === "drive" || uploadProgress >= 100
+            ? source === "link" || uploadProgress >= 100
               ? "Saving resource..."
               : `Uploading ${uploadProgress}%`
             : "Publish Resource"}

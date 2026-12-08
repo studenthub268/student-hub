@@ -76,7 +76,7 @@ Designed for students, by students — the tagline isn't decoration; the whole p
 ##  Getting Started
 
 ### Prerequisites
-- Node.js 20.9+ (CI runs on Node 22)
+- Node.js 22.13+ (required by the current PDF.js release; CI runs on Node 22)
 - A [Neon](https://neon.tech) account (free)
 - A [Cloudflare](https://cloudflare.com) account (free)
 - A [GitHub](https://github.com) OAuth app

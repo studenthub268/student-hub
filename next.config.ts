@@ -60,7 +60,9 @@ const securityHeaders = [
       // why PDFs alone showed Chrome's "This content is blocked" panel).
       // drive.google.com serves the embedded folder listing for folder
       // resources — without it the iframe renders an empty CSP error panel.
-      "frame-src 'self' https://*.r2.dev https://*.r2.cloudflarestorage.com https://drive.google.com",
+      // youtube-nocookie.com serves the embedded player for YouTube-video
+      // resources (lib/links.ts) — without it the iframe is CSP-blocked.
+      "frame-src 'self' https://*.r2.dev https://*.r2.cloudflarestorage.com https://drive.google.com https://www.youtube-nocookie.com",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
