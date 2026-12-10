@@ -205,9 +205,13 @@ function EditResourceForm({
     "flex h-12 w-full rounded-xl border-2 border-ink bg-surface px-3 text-sm font-medium text-foreground shadow-hard-sm placeholder:text-foreground/60 focus:outline-none focus:shadow-hard transition-all";
   const labelClass = "mb-1.5 block text-xs font-bold uppercase tracking-wider text-foreground/70";
 
+  /* .scrim / .panel-in are opacity 0 until data-shown flips to true. Without
+     it the overlay is invisible but still blocks every click — which reads as
+     a frozen page. */
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div
+        data-shown="true"
         className="scrim absolute inset-0 bg-foreground/50"
         onClick={() => {
           if (!isSaving) onClose();
@@ -219,6 +223,7 @@ function EditResourceForm({
         role="dialog"
         aria-modal="true"
         aria-label="Edit resource"
+        data-shown="true"
         className="panel-in relative max-h-[calc(100dvh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-[1.5rem] border-2 border-ink bg-surface p-5 shadow-hard-lg sm:rounded-[2rem] sm:p-8"
       >
         <div className="mb-5 flex items-start justify-between gap-4">
