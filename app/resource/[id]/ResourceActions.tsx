@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Download, ExternalLink, Heart, Share2, Trash2, User } from "lucide-react";
+import { Calendar, Download, ExternalLink, Heart, Pencil, Share2, Trash2, User } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { toggleLike } from "@/lib/actions/likes";
 import { deleteResource } from "@/lib/actions/resources";
@@ -11,6 +11,7 @@ import { isDriveHosted } from "@/lib/drive";
 import { isLinkOnlyResource } from "@/lib/links";
 import { FileGlyph, withExtension } from "./ResourcePreview";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import EditResourceDialog, { type EditableResource } from "./EditResourceDialog";
 
 interface ResourceActionsProps {
   resourceId: string;
@@ -27,6 +28,8 @@ interface ResourceActionsProps {
   contributorIcon: React.ReactNode;
   isOwner: boolean;
   isSignedIn: boolean;
+  /** Current details for the owner-only editor. */
+  editable: EditableResource;
 }
 
 /**
@@ -48,6 +51,7 @@ export default function ResourceActions({
   contributorIcon,
   isOwner,
   isSignedIn,
+  editable,
 }: ResourceActionsProps) {
   const router = useRouter();
   const [likes, setLikes] = useState(initialLikes);
@@ -56,6 +60,7 @@ export default function ResourceActions({
   const likingRef = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
   /* ---------------- Like (optimistic toggle + server action) ---------------- */
 
@@ -328,14 +333,24 @@ export default function ResourceActions({
             Report issue
           </button>
           {isOwner && (
-            <button
-              onClick={() => setConfirmDelete(true)}
-              disabled={isDeleting}
-              className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-danger transition-opacity hover:opacity-70 disabled:opacity-50"
-            >
-              <Trash2 size={13} strokeWidth={2.25} aria-hidden />
-              {isDeleting ? "Deleting…" : "Delete"}
-            </button>
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => setEditOpen(true)}
+                disabled={isDeleting}
+                className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-foreground transition-opacity hover:opacity-70 disabled:opacity-50"
+              >
+                <Pencil size={13} strokeWidth={2.25} aria-hidden />
+                Edit
+              </button>
+              <button
+                onClick={() => setConfirmDelete(true)}
+                disabled={isDeleting}
+                className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-danger transition-opacity hover:opacity-70 disabled:opacity-50"
+              >
+                <Trash2 size={13} strokeWidth={2.25} aria-hidden />
+                {isDeleting ? "Deleting…" : "Delete"}
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -349,6 +364,15 @@ export default function ResourceActions({
         onConfirm={handleDelete}
         onCancel={() => setConfirmDelete(false)}
       />
+
+      {isOwner && (
+        <EditResourceDialog
+          resourceId={resourceId}
+          initial={editable}
+          open={editOpen}
+          onClose={() => setEditOpen(false)}
+        />
+      )}
     </>
   );
 }

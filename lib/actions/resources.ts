@@ -343,6 +343,84 @@ export async function uploadResource(formData: {
   return { id: created?.id, alreadyExisted };
 }
 
+// Fields an uploader can change after publishing. The file itself (URL, key,
+// type, size) is NOT editable — replacing the file is a new upload, and
+// accepting a new file_url here would bypass the link/Drive verification the
+// upload path enforces.
+const resourceEditSchema = z.object({
+  title: z.string().trim().min(3).max(100),
+  description: z.string().trim().max(500).optional(),
+  type: z.enum(["assignment", "quiz", "past-paper", "notes", "book", "other"]),
+  subject: z.string().trim().min(2).max(50),
+  professor: z.string().trim().max(50).optional(),
+  author: z.string().trim().max(100).optional(),
+  department: z.string().trim().max(50).optional(),
+});
+
+/**
+ * Edit a resource's details. Only the uploader may edit their own resource;
+ * the file stays exactly as uploaded (bytes, link and type are untouched).
+ */
+export async function updateResource(
+  resourceId: string,
+  data: {
+    title: string;
+    description?: string;
+    type: string;
+    subject: string;
+    professor?: string;
+    author?: string;
+    department?: string;
+  }
+) {
+  const parsedId = z.string().uuid().safeParse(resourceId);
+  if (!parsedId.success) throw new Error("Invalid resource id");
+
+  const session = await auth();
+  if (!session?.user) {
+    throw new Error("Authentication required");
+  }
+
+  if (!(await checkRateLimit(`edit:${session.user.id}`, 30, 3600))) {
+    throw new Error("Too many edits this hour. Please try again later.");
+  }
+
+  const parsed = resourceEditSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new Error("Check the title, subject and type — some values are too short or too long.");
+  }
+
+  const resource = await db.query.resources.findFirst({
+    where: eq(resources.id, parsedId.data),
+  });
+  if (!resource) throw new Error("Resource not found");
+  if (resource.uploaderId !== session.user.id) {
+    throw new Error("You can only edit resources you uploaded");
+  }
+
+  const v = parsed.data;
+  // Empty strings mean "clear this field", not "leave it" — the editor shows
+  // every field, so clearing one must actually empty the column.
+  await db
+    .update(resources)
+    .set({
+      title: v.title,
+      description: v.description || null,
+      type: v.type,
+      subject: v.subject,
+      professor: v.professor || null,
+      author: v.author || null,
+      department: v.department || null,
+    })
+    .where(eq(resources.id, parsedId.data));
+
+  revalidatePath("/");
+  revalidatePath("/browse");
+  revalidatePath(`/resource/${parsedId.data}`);
+  revalidateTag("recent-resources", "default");
+  return { success: true };
+}
+
 export async function deleteResource(resourceId: string) {
   const parsed = z.string().uuid().safeParse(resourceId);
   if (!parsed.success) throw new Error("Invalid resource id");

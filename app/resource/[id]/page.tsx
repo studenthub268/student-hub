@@ -297,6 +297,15 @@ export default async function ResourceDetailPage({
               contributorIcon={contributorIconNode}
               isOwner={isOwner}
               isSignedIn={Boolean(session?.user)}
+              editable={{
+                title: resource.title,
+                description: resource.description,
+                type: resource.type,
+                subject: resource.subject,
+                professor: resource.professor,
+                author: resource.author,
+                department: resource.department,
+              }}
             />
           </div>
         </aside>
