@@ -59,6 +59,137 @@ async function uploadKeyColumnAvailable(): Promise<boolean> {
   return uploadKeyColumnKnown;
 }
 
+type ResolvedLinkSource = {
+  fileUrl: string;
+  fileKey: string;
+  fileType: string;
+  fileSize: number | undefined;
+};
+
+/**
+ * Turn a pasted public link into the row shape a resource stores: the
+ * canonical URL, the key marker (Drive id / YouTube id / website host) and the
+ * file type. Every probe the form runs live happens here too, server-side, so
+ * neither the upload path nor the replace path can be bypassed by a tampered
+ * client.
+ */
+async function resolveLinkSource(
+  rawLink: string,
+  clientFileType?: string,
+  clientFileSize?: number
+): Promise<ResolvedLinkSource> {
+  const link = normalizeLinkInput(rawLink);
+  let fileUrl = link;
+  let fileKey = "";
+  let fileType = clientFileType ?? DRIVE_FILE_TYPE;
+  let fileSize = clientFileSize;
+
+  /* ---- Non-Drive link: a YouTube video or any other website. No file
+     transfer happens — the row keeps the public URL and a synthetic
+     external file_type, which tells the UI to embed (YouTube) or hand
+     off (website) instead of proxying bytes. */
+  if (!isDriveLink(link)) {
+    if (!isHttpUrl(link)) {
+      throw new Error("Paste a full link starting with http:// or https://.");
+    }
+
+    if (isYoutubeLink(link)) {
+      const youtube = parseYoutubeLink(link);
+      if (!youtube) {
+        throw new Error("That doesn't look like a YouTube video link.");
+      }
+      return {
+        fileUrl: youtube.watchUrl,
+        fileKey: "youtube:" + youtube.videoId,
+        fileType: YOUTUBE_FILE_TYPE,
+        fileSize: undefined,
+      };
+    }
+
+    // Authoritative reachability gate (the form's live probe is UX).
+    const problem = await checkWebsiteLink(link);
+    if (problem) throw new Error(problem);
+    let host = "external";
+    try {
+      host = new URL(link).hostname.replace(/^www\./, "");
+    } catch {}
+    return {
+      fileUrl: link,
+      fileKey: ("website:" + host).slice(0, 500),
+      fileType: WEBSITE_FILE_TYPE,
+      fileSize: undefined,
+    };
+  }
+
+  /* ---- Drive folder: verify it is readable by anyone with the link. */
+  if (isDriveFolderLink(link)) {
+    const folder = parseDriveFolderLink(link);
+    if (!folder) {
+      throw new Error("Couldn't find a folder id in that link — copy it from Drive's “Share → Copy link”.");
+    }
+    const { problem } = await checkDriveFolder(folder.fileId);
+    if (problem) throw new Error(problem);
+    // Keep the human-readable share URL (not the embed view).
+    return {
+      fileUrl: folder.url,
+      fileKey: folder.fileId,
+      fileType: DRIVE_FOLDER_TYPE,
+      fileSize: undefined,
+    };
+  }
+
+  /* ---- Drive file: a link that downloads for the owner but breaks for
+     every student is the failure mode this gate exists for. */
+  if (isEditableDocsLink(link)) {
+    throw new Error(
+      "Google Docs/Sheets/Slides links can't be downloaded. In Docs, use File → Download → PDF and share the PDF file instead."
+    );
+  }
+  const parsed = parseDriveLink(link);
+  if (!parsed) {
+    throw new Error(
+      "Couldn't find a file id in that link — copy the share link from Drive's “Share → Copy link”."
+    );
+  }
+  const problem = await checkDriveLinkProblem(parsed.fileId);
+  if (problem) throw new Error(problem);
+  // Trust the probed id over the raw URL (handles open?id= variants etc.).
+  fileUrl = driveDirectDownloadUrl(parsed.fileId);
+  fileKey = parsed.fileId;
+
+  // Harvest metadata from a second 1-byte probe (the check above validates;
+  // this reads the headers). The MIME/extension decides the stored file_type.
+  let harvested: { mimeType: string | null; fileName: string | null } | null = null;
+  try {
+    const metaRes = await fetch(driveDirectDownloadUrl(parsed.fileId), {
+      method: "GET",
+      redirect: "follow",
+      headers: { Range: "bytes=0-0" },
+    });
+    const meta = driveMetaFromResponse(metaRes);
+    harvested = { mimeType: meta.mimeType, fileName: meta.fileName };
+    if ((!fileSize || fileSize <= 0) && meta.fileSize) {
+      fileSize = meta.fileSize;
+    }
+  } catch {
+    // Metadata is optional — validation already passed above.
+  }
+  fileType =
+    resolveDriveFileType(harvested?.mimeType ?? null, harvested?.fileName ?? null) ??
+    (fileType === DRIVE_FILE_TYPE || ALLOWED_FILE_TYPES.has(fileType)
+      ? fileType // probe-agreed client claim
+      : DRIVE_FILE_TYPE); // unknown — generic label
+  if (!fileSize || fileSize <= 0) {
+    fileSize = undefined;
+  }
+  // The integer column tops out at 2^31-1 bytes; a bigger file stores its
+  // size as unknown instead of failing the write.
+  if ((fileSize ?? 0) > 2_147_483_647) {
+    fileSize = undefined;
+  }
+  return { fileUrl, fileKey, fileType, fileSize };
+}
+
 const resourceSchema = z.object({
   title: z.string().min(3).max(100),
   description: z.string().max(500).optional(),
@@ -158,109 +289,13 @@ export async function uploadResource(formData: {
      (the download route rebuilds the direct-download URL from it) and
      fileUrl keeps the human-meaningful share link the uploader pasted. */
   if (validatedData.source === "drive" || validatedData.source === "link") {
-    if (!isDriveLink(validatedData.file_url)) {
-      /* ---- Non-Drive link: a YouTube video or any other website. No file
-         transfer happens — the row keeps the public URL and a synthetic
-         external file_type, which tells the UI to embed (YouTube) or hand
-         off (website) instead of proxying bytes. */
-      const link = normalizeLinkInput(validatedData.file_url);
-      if (!isHttpUrl(link)) {
-        throw new Error("Paste a full link starting with http:// or https://.");
-      }
-
-      if (isYoutubeLink(link)) {
-        const youtube = parseYoutubeLink(link);
-        if (!youtube) {
-          throw new Error("That doesn't look like a YouTube video link.");
-        }
-        validatedData.file_key = `youtube:${youtube.videoId}`;
-        validatedData.file_url = youtube.watchUrl;
-        validatedData.file_type = YOUTUBE_FILE_TYPE;
-        validatedData.file_size = undefined;
-      } else {
-        // Authoritative reachability gate (the form's live probe is UX).
-        const problem = await checkWebsiteLink(link);
-        if (problem) throw new Error(problem);
-        let host = "external";
-        try {
-          host = new URL(link).hostname.replace(/^www\./, "");
-        } catch {}
-        validatedData.file_key = `website:${host}`.slice(0, 500);
-        validatedData.file_url = link;
-        validatedData.file_type = WEBSITE_FILE_TYPE;
-        validatedData.file_size = undefined;
-      }
-    } else if (isDriveFolderLink(validatedData.file_url)) {
-      const folder = parseDriveFolderLink(validatedData.file_url);
-      if (!folder) {
-        throw new Error("Couldn't find a folder id in that link — copy it from Drive's “Share → Copy link”.");
-      }
-      const { problem } = await checkDriveFolder(folder.fileId);
-      if (problem) throw new Error(problem);
-      validatedData.file_key = folder.fileId;
-      // Keep the human-readable share URL (not the embed view): the
-      // resource page branches on the folder shape and builds the embed.
-      validatedData.file_url = folder.url;
-      validatedData.file_type = DRIVE_FOLDER_TYPE;
-      validatedData.file_size = undefined;
-    } else {
-      if (isEditableDocsLink(validatedData.file_url)) {
-        throw new Error(
-          "Google Docs/Sheets/Slides links can't be downloaded. In Docs, use File → Download → PDF and share the PDF file instead."
-        );
-      }
-      const parsed = parseDriveLink(validatedData.file_url);
-      if (!parsed) {
-        throw new Error(
-          "Couldn't find a file id in that link — copy the share link from Drive's “Share → Copy link”."
-        );
-      }
-      const problem = await checkDriveLinkProblem(parsed.fileId);
-      if (problem) throw new Error(problem);
-      // Trust the probed id over the raw URL (handles open?id= variants etc.).
-      validatedData.file_key = parsed.fileId;
-      validatedData.file_url = driveDirectDownloadUrl(parsed.fileId);
-
-      // Harvest metadata from a second 1-byte probe (the check above validates;
-      // this reads the headers). The MIME/extension decides the stored
-      // file_type — a real PDF/ZIP/video label on cards instead of a generic
-      // DRIVE chip. The server decides; the client's claim is ignored, so a
-      // tampered payload can't smuggle an arbitrary file_type in. If the
-      // harvest fails, fall back to the client-probed type (also derived from
-      // Drive's response, just moments earlier) then to the synthetic marker.
-      let harvested: { mimeType: string | null; fileName: string | null } | null = null;
-      try {
-        const metaRes = await fetch(driveDirectDownloadUrl(parsed.fileId), {
-          method: "GET",
-          redirect: "follow",
-          headers: { Range: "bytes=0-0" },
-        });
-        const meta = driveMetaFromResponse(metaRes);
-        harvested = { mimeType: meta.mimeType, fileName: meta.fileName };
-        // Size from the harvest too, when the client didn't send one.
-        if ((!validatedData.file_size || validatedData.file_size <= 0) && meta.fileSize) {
-          validatedData.file_size = meta.fileSize;
-        }
-      } catch {
-        // Metadata is optional — validation already passed above.
-      }
-      validatedData.file_type =
-        resolveDriveFileType(harvested?.mimeType ?? null, harvested?.fileName ?? null) ??
-        (validatedData.file_type === DRIVE_FILE_TYPE ||
-         ALLOWED_FILE_TYPES.has(validatedData.file_type)
-          ? validatedData.file_type // probe-agreed client claim
-          : DRIVE_FILE_TYPE); // unknown — generic label
-      if (!validatedData.file_size || validatedData.file_size <= 0) {
-        validatedData.file_size = undefined;
-      }
-      // The integer column tops out at 2^31-1 bytes; a file bigger than that
-      // (multi-GB recordings are exactly the use case) would 22003 on insert.
-      // Store size as unknown instead — cards already omit the size slot when
-      // it's absent, so the UI degrades gracefully.
-      if ((validatedData.file_size ?? 0) > 2_147_483_647) {
-        validatedData.file_size = undefined;
-      }
-    }
+    // Same probes the form shows, run server-side: Drive / YouTube / website
+    // links are verified here, so a tampered client cannot skip them.
+    const linkSource = await resolveLinkSource(validatedData.file_url, validatedData.file_type);
+    validatedData.file_url = linkSource.fileUrl;
+    validatedData.file_key = linkSource.fileKey;
+    validatedData.file_type = linkSource.fileType;
+    validatedData.file_size = linkSource.fileSize;
   } else {
     // R2 path: the original allow-list gate (marker type must never ride
     // the upload path, and upload MIME types must be real).
@@ -413,6 +448,121 @@ export async function updateResource(
       department: v.department || null,
     })
     .where(eq(resources.id, parsedId.data));
+
+  revalidatePath("/");
+  revalidatePath("/browse");
+  revalidatePath(`/resource/${parsedId.data}`);
+  revalidateTag("recent-resources", "default");
+  return { success: true };
+}
+
+const replacementSchema = z.union([
+  // A link: verified here with the same probes the upload form runs.
+  z.object({ source: z.literal("link"), linkUrl: z.string().min(1).max(2000) }),
+  // A file already pushed through /api/upload (same MIME/size gates).
+  z.object({
+    source: z.literal("r2"),
+    fileUrl: z.string().url().max(1000),
+    fileKey: z.string().min(1).max(500),
+    fileType: z.string().min(3).max(120),
+    fileSize: z.number().min(1).max(MAX_FILE_SIZE),
+  }),
+]);
+
+/**
+ * Replace the file or link of a resource the caller uploaded. The new source
+ * goes through the exact checks of the upload path: R2 files must be an
+ * allowed type under this user's own key, and links are probed server-side
+ * (Drive reachability, YouTube id, website safety) before anything is saved.
+ * The old R2 object is deleted only after the row points at the new one.
+ */
+export async function replaceResourceSource(
+  resourceId: string,
+  input:
+    | { source: "link"; linkUrl: string }
+    | { source: "r2"; fileUrl: string; fileKey: string; fileType: string; fileSize: number }
+) {
+  const parsedId = z.string().uuid().safeParse(resourceId);
+  if (!parsedId.success) throw new Error("Invalid resource id");
+
+  const session = await auth();
+  const email = session?.user?.email;
+  if (!session?.user || !email) {
+    throw new Error("Authentication required");
+  }
+
+  // Same verified-email and rate-limit gates as publishing a resource: a
+  // replacement writes to storage or the link table, so it is an upload.
+  const [uploader] = await db
+    .select({ emailVerified: users.emailVerified })
+    .from(users)
+    .where(eq(users.email, email));
+  if (!uploader?.emailVerified) {
+    throw new Error(
+      "Verify your email address before uploading — check your inbox for the verification link, or use 'Resend verification email' at the top of the page."
+    );
+  }
+  if (!(await checkRateLimit(`upload:${session.user.id}`, 10, 3600))) {
+    throw new Error("Upload limit reached for this hour. Please try again later.");
+  }
+
+  const parsed = replacementSchema.safeParse(input);
+  if (!parsed.success) throw new Error("That file or link is not valid.");
+
+  const resource = await db.query.resources.findFirst({
+    where: eq(resources.id, parsedId.data),
+  });
+  if (!resource) throw new Error("Resource not found");
+  if (resource.uploaderId !== session.user.id) {
+    throw new Error("You can only change resources you uploaded");
+  }
+
+  let next: { fileUrl: string; fileKey: string; fileType: string; fileSize: number | undefined };
+
+  if (parsed.data.source === "link") {
+    next = await resolveLinkSource(parsed.data.linkUrl);
+  } else {
+    const { fileUrl, fileKey, fileType, fileSize } = parsed.data;
+    if (!ALLOWED_FILE_TYPES.has(fileType)) {
+      throw new Error("File type not allowed. Upload PDF, PNG, JPG, or DOCX only.");
+    }
+    // The object must belong to this user and be the one /api/upload just
+    // wrote — never an arbitrary key, and never someone else's prefix.
+    if (!fileKey.startsWith(`${session.user.id}/`)) {
+      throw new Error("That upload does not belong to you.");
+    }
+    if (fileSize > MAX_FILE_SIZE) {
+      throw new Error("File too large — R2 uploads are capped at 4 MB; host big files on Google Drive instead.");
+    }
+    const expectedUrl = `${process.env.R2_PUBLIC_URL}/${fileKey}`;
+    if (fileUrl !== expectedUrl) {
+      throw new Error("That upload does not match the stored file.");
+    }
+    next = { fileUrl, fileKey, fileType, fileSize };
+  }
+
+  const oldIsExternal = isExternalResource(resource.fileType, resource.fileUrl);
+
+  // Clear the cached thumbnail: it shows page 1 of the OLD file.
+  await db
+    .update(resources)
+    .set({
+      fileUrl: next.fileUrl,
+      fileKey: next.fileKey,
+      fileType: next.fileType,
+      fileSize: next.fileSize ?? null,
+      thumbnail: null,
+    })
+    .where(eq(resources.id, parsedId.data));
+
+  // Only after the row points at the new file is the old object safe to drop.
+  if (!oldIsExternal && resource.fileKey && resource.fileKey !== next.fileKey) {
+    try {
+      await deleteR2Object(resource.fileKey);
+    } catch (error) {
+      console.error("Failed to delete replaced R2 object:", error);
+    }
+  }
 
   revalidatePath("/");
   revalidatePath("/browse");

@@ -11,6 +11,7 @@ import {
 } from "@/lib/notify";
 import { SUBJECTS, RESOURCE_TYPES, DEPARTMENTS } from "@/lib/constants";
 import { MAX_FILE_SIZE, MAX_FILE_SIZE_MB } from "@/lib/uploads";
+import { uploadFileWithProgress } from "@/lib/upload-file";
 import { DRIVE_FILE_TYPE } from "@/lib/drive";
 import { formatFileSize, formatFileType, getErrorMessage } from "@/lib/utils";
 import { uploadResource, checkDuplicateResources } from "@/lib/actions/resources";
@@ -144,47 +145,6 @@ export default function UploadForm() {
   const uploadIdRef = useRef<string>(crypto.randomUUID());
   const uploadInFlightRef = useRef(false);
 
-  // XHR (not fetch) so we get real upload progress events for the bar.
-  const uploadFileWithProgress = (formData: FormData) =>
-    new Promise<{ key: string; publicUrl: string; uploadId?: string }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", "/api/upload");
-      // Bounded wait: without this a stalled connection leaves the button on
-      // "Uploading…" forever with no way for the user to know it died.
-      xhr.timeout = 120000;
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) {
-          setUploadProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)));
-        }
-      };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          try {
-            resolve(JSON.parse(xhr.responseText) as { key: string; publicUrl: string; uploadId?: string });
-          } catch {
-            reject(new Error("The server returned an unreadable response. Please try again."));
-          }
-          return;
-        }
-        // 413 comes from the hosting platform's body limit, not from the
-        // handler — its body is plain text, so parsing it would throw and the
-        // user would only see a generic "Upload failed".
-        if (xhr.status === 413) {
-          reject(new Error(`That file is too large to upload. Maximum size is ${MAX_FILE_SIZE_MB}MB.`));
-          return;
-        }
-        try {
-          const data = JSON.parse(xhr.responseText) as { error?: string };
-          reject(new Error(data.error || "Failed to upload file"));
-        } catch {
-          reject(new Error(`Upload failed (server said ${xhr.status}). Please try again.`));
-        }
-      };
-      xhr.onerror = () => reject(new Error("Upload failed — check your connection and try again."));
-      xhr.ontimeout = () => reject(new Error("The upload timed out. Please try again on a stronger connection."));
-      xhr.send(formData);
-    });
-
   const doUpload = async () => {
     if (uploadInFlightRef.current) return;
     if (source === "r2" && !file) return;
@@ -235,11 +195,11 @@ export default function UploadForm() {
         // caller besides the duplicate-modal's "Upload anyway", which only
         // renders when validation already passed).
         const picked = file!;
-        const formData = new FormData();
-        formData.append("file", picked);
-        formData.append("uploadId", uploadIdRef.current);
-
-        const { key, publicUrl } = await uploadFileWithProgress(formData);
+        const { key, publicUrl } = await uploadFileWithProgress(
+          picked,
+          uploadIdRef.current,
+          setUploadProgress
+        );
         setUploadProgress(100);
 
         result = await uploadResource({
