@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, File as FileIcon, Link2, Loader2, Upload, X, XCircle } from "lucide-react";
 import { toast } from "react-hot-toast";
@@ -207,9 +208,15 @@ function EditResourceForm({
 
   /* .scrim / .panel-in are opacity 0 until data-shown flips to true. Without
      it the overlay is invisible but still blocks every click — which reads as
-     a frozen page. */
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+     a frozen page.
+
+     Portalled to <body> at z-[100], the same layer as ConfirmDialog: the
+     dialog lives inside the page's right rail, and the navbar (z-[60]) would
+     otherwise paint over its title, close button and top fields. */
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4">
       <div
         data-shown="true"
         className="scrim absolute inset-0 bg-foreground/50"
@@ -510,6 +517,7 @@ function EditResourceForm({
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body
   );
 }

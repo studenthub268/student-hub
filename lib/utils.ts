@@ -41,6 +41,7 @@ const MIME_LABELS: Record<string, string> = {
   "external/drive-folder": "FOLDER",
   // Generic external links — see lib/links.ts.
   "external/youtube": "VIDEO",
+  "external/youtube-playlist": "PLAYLIST",
   "external/website": "LINK",
 };
 

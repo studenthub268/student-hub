@@ -3,7 +3,11 @@ import { Heart, ArrowUpRight, Globe, HardDrive, Play } from "lucide-react";
 import type { Resource } from "@/lib/db/schema";
 import { formatFileSize, formatFileType } from "@/lib/utils";
 import { isDriveHosted } from "@/lib/drive";
-import { WEBSITE_FILE_TYPE, YOUTUBE_FILE_TYPE } from "@/lib/links";
+import {
+  WEBSITE_FILE_TYPE,
+  YOUTUBE_FILE_TYPE,
+  YOUTUBE_PLAYLIST_FILE_TYPE,
+} from "@/lib/links";
 
 /** Only the fields rendered by a card cross the server/client boundary. */
 export type ResourceCardResource = Pick<
@@ -32,6 +36,7 @@ export function ResourceCard({ resource }: ResourceCardProps) {
   // and "0 Bytes" would be a lie — omit the size slot instead.
   const isDrive = isDriveHosted(resource.fileType, resource.fileUrl);
   const isYoutube = resource.fileType === YOUTUBE_FILE_TYPE;
+  const isPlaylist = resource.fileType === YOUTUBE_PLAYLIST_FILE_TYPE;
   const isWebsite = resource.fileType === WEBSITE_FILE_TYPE;
   const typeLabel = formatFileType(resource.fileType);
 
@@ -90,19 +95,30 @@ export function ResourceCard({ resource }: ResourceCardProps) {
                   <span className="sr-only">Hosted on Google Drive</span>
                 </span>
               )}
-              {/* External-link badge: YouTube video or any other website. */}
-              {(isYoutube || isWebsite) && (
+              {/* External-link badge: YouTube video, YouTube playlist, or any
+                  other website. */}
+              {(isYoutube || isPlaylist || isWebsite) && (
                 <span
                   className="flex items-center gap-1 rounded-full border border-ink bg-surface-muted px-1.5 sm:px-2 py-1 text-xs font-bold tracking-wider text-foreground/70"
-                  title={isYoutube ? "YouTube video" : "Opens on an external site"}
+                  title={
+                    isYoutube
+                      ? "YouTube video"
+                      : isPlaylist
+                        ? "YouTube playlist"
+                        : "Opens on an external site"
+                  }
                 >
-                  {isYoutube ? (
-                    <Play className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-                  ) : (
+                  {isWebsite ? (
                     <Globe className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
                   )}
                   <span className="sr-only">
-                    {isYoutube ? "YouTube video" : "Opens on an external site"}
+                    {isYoutube
+                      ? "YouTube video"
+                      : isPlaylist
+                        ? "YouTube playlist"
+                        : "Opens on an external site"}
                   </span>
                 </span>
               )}

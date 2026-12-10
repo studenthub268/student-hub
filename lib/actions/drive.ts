@@ -18,15 +18,18 @@ import {
 } from "@/lib/drive";
 import {
   YOUTUBE_FILE_TYPE,
+  YOUTUBE_PLAYLIST_FILE_TYPE,
   WEBSITE_FILE_TYPE,
   isHttpUrl,
   isYoutubeLink,
+  isYoutubePlaylistLink,
   normalizeLinkInput,
   parseYoutubeLink,
+  parseYoutubePlaylist,
 } from "@/lib/links";
 import { checkWebsiteLink } from "@/lib/links-server";
 
-export type LinkKind = "drive-file" | "drive-folder" | "youtube" | "website";
+export type LinkKind = "drive-file" | "drive-folder" | "youtube" | "youtube-playlist" | "website";
 
 export type LinkProbeResult =
   | {
@@ -153,6 +156,21 @@ export async function probeResourceLink(rawUrl: string): Promise<LinkProbeResult
   /* ---- Google Drive: file or folder. ---- */
   if (isDriveLink(link)) {
     return probeDriveLinkCore(link);
+  }
+
+  /* ---- YouTube playlist: checked before single videos, because a playlist
+     URL has no video id. oEmbed has no playlist endpoint, so there is no
+     title to harvest — the kind is what the form and the page need. ---- */
+  if (isYoutubePlaylistLink(link)) {
+    const playlist = parseYoutubePlaylist(link)!;
+    return {
+      ok: true,
+      kind: "youtube-playlist",
+      directUrl: playlist.url,
+      fileName: null,
+      fileSize: null,
+      fileType: YOUTUBE_PLAYLIST_FILE_TYPE,
+    };
   }
 
   /* ---- YouTube: extract the video id; harvest the title when oEmbed

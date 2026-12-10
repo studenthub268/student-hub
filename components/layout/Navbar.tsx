@@ -8,8 +8,9 @@ import NavbarAuth from "./NavbarAuth";
 import { AdminLink } from "./AdminLink";
 import SearchPopup from "./SearchPopup";
 import { useRouter, usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePresence } from "@/components/ui/usePresence";
+import { backHref } from "@/lib/navigation";
 
 const NAV_LINKS = [
   { href: "/", label: "Home" },
@@ -43,30 +44,19 @@ export function Navbar() {
   const router = useRouter();
   const pathname = usePathname();
 
-  // True back: history.back() so the user lands wherever they came from —
-  // but ONLY within the app. Two cases must fall back to home instead:
-  //   1. Full-page arrival from Google / a shared link — the previous history
-  //      entry is off-site, and back() would just leave the site.
-  //   2. A fresh tab — nothing to go back to at all.
-  // document.referrer CANNOT make this call: it only updates on full page
-  // loads, so after a client-side navigation it is stale (empty), and the
-  // referrer check alone sent in-app users home instead of back (caught in
-  // live testing). Instead, flag only when the path CHANGES within this
-  // tab's lifetime — a full-page arrival directly on /resource/x (Google,
-  // shared link) never sees a change, so its first effect run (prev ===
-  // null) correctly leaves the flag false and Back falls back to home.
-  const prevPathRef = useRef<string | null>(null);
-  const internalNavRef = useRef(false);
-  useEffect(() => {
-    if (prevPathRef.current !== null && prevPathRef.current !== pathname) {
-      internalNavRef.current = true;
-    }
-    prevPathRef.current = pathname;
-  }, [pathname]);
+  // Back follows the site structure, not browser history. History returns to
+  // whatever page the visitor last saw (a shared link they opened, a search
+  // result, or the same page again) — that is not "back" here. See
+  // lib/navigation.ts for the parent of each route.
+  const backTarget = backHref(pathname);
+  const showBack = backTarget !== pathname;
 
   const goBack = () => {
-    if (internalNavRef.current && window.history.length > 1) router.back();
-    else router.push("/");
+    // Read the query string at click time: /report needs its resourceId, and
+    // useSearchParams() would force a Suspense boundary around the navbar on
+    // every static page.
+    const search = typeof window === "undefined" ? "" : window.location.search;
+    router.push(backHref(pathname, search));
   };
 
   const openSearch = () => {
@@ -106,7 +96,7 @@ export function Navbar() {
             logo mark: at 320px with the back button showing, the bar has
             ~245px and the wordmark is what gives (ellipsis), not the buttons. */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          {pathname !== "/" && (
+          {showBack && (
             <button
               onClick={goBack}
               className={`${ICON_BTN} md:hidden shrink-0`}

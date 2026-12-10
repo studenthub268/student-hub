@@ -7,7 +7,7 @@ import { auth } from "@/lib/auth";
 import { unstable_cache } from "next/cache";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { isDriveHosted, DRIVE_ID_RE } from "@/lib/drive";
-import { WEBSITE_FILE_TYPE, YOUTUBE_FILE_TYPE } from "@/lib/links";
+import { WEBSITE_FILE_TYPE, YOUTUBE_FILE_TYPE, YOUTUBE_PLAYLIST_FILE_TYPE } from "@/lib/links";
 import { getTypeConfig } from "@/lib/actions/type-config";
 import { BookOpen, GraduationCap, FileText, ClipboardList, File } from "lucide-react";
 
@@ -176,12 +176,18 @@ export default async function ResourceDetailPage({
   // Generic external links: YouTube embeds a player inline; any other
   // website has no trustworthy inline renderer.
   const isYoutubeResource = resource.fileType === YOUTUBE_FILE_TYPE;
+  const isPlaylistResource = resource.fileType === YOUTUBE_PLAYLIST_FILE_TYPE;
   const isWebsiteResource = resource.fileType === WEBSITE_FILE_TYPE;
-  const isLinkResource = isYoutubeResource || isWebsiteResource;
+  const isLinkResource = isYoutubeResource || isPlaylistResource || isWebsiteResource;
   // Folders embed Drive's listing; videos stream through <video>; PDFs go
   // through the proxy; images render directly; YouTube embeds its player.
+  // A YouTube video or playlist embeds a player; a website gets a hand-off
+  // card that names the host — both belong in the preview stage, so the page
+  // tells the visitor what the resource is before they open it.
   const externalPreviewable =
     isYoutubeResource ||
+    isPlaylistResource ||
+    isWebsiteResource ||
     (isDriveResource &&
       Boolean(
         resource.fileType === "external/drive-folder" ||

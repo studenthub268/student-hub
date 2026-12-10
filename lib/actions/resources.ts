@@ -27,11 +27,14 @@ import {
 import {
   WEBSITE_FILE_TYPE,
   YOUTUBE_FILE_TYPE,
+  YOUTUBE_PLAYLIST_FILE_TYPE,
   isExternalResource,
   isHttpUrl,
   isYoutubeLink,
+  isYoutubePlaylistLink,
   normalizeLinkInput,
   parseYoutubeLink,
+  parseYoutubePlaylist,
 } from "@/lib/links";
 import { checkWebsiteLink } from "@/lib/links-server";
 import { checkRateLimit } from "./rate-limit";
@@ -91,6 +94,17 @@ async function resolveLinkSource(
   if (!isDriveLink(link)) {
     if (!isHttpUrl(link)) {
       throw new Error("Paste a full link starting with http:// or https://.");
+    }
+
+    // Playlist before video: a playlist link carries no video id.
+    if (isYoutubePlaylistLink(link)) {
+      const playlist = parseYoutubePlaylist(link)!;
+      return {
+        fileUrl: playlist.url,
+        fileKey: ("youtube:playlist:" + playlist.playlistId).slice(0, 500),
+        fileType: YOUTUBE_PLAYLIST_FILE_TYPE,
+        fileSize: undefined,
+      };
     }
 
     if (isYoutubeLink(link)) {

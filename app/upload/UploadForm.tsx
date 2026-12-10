@@ -459,8 +459,10 @@ export default function UploadForm() {
                   <CheckCircle2 size={15} className="mt-0.5 shrink-0" aria-hidden />
                   {linkProbe.kind === "drive-folder"
                     ? `Drive folder verified${linkProbe.fileName ? ` · ${linkProbe.fileName}` : ""}`
-                    : linkProbe.kind === "youtube"
-                      ? `YouTube video verified${linkProbe.fileName ? ` · ${linkProbe.fileName}` : ""}`
+                    : linkProbe.kind === "youtube-playlist"
+                      ? "YouTube playlist verified — every video in the list will play on the resource page"
+                      : linkProbe.kind === "youtube"
+                        ? `YouTube video verified${linkProbe.fileName ? ` · ${linkProbe.fileName}` : ""}`
                       : linkProbe.kind === "website"
                         ? `Website link verified${linkProbe.fileName ? ` · ${linkProbe.fileName}` : ""}`
                         : `Drive file verified${

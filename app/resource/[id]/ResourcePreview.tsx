@@ -10,9 +10,13 @@ import { isDriveHosted, DRIVE_FILE_TYPE, DRIVE_FOLDER_TYPE, driveEmbeddedFolderU
 import {
   WEBSITE_FILE_TYPE,
   YOUTUBE_FILE_TYPE,
+  YOUTUBE_PLAYLIST_FILE_TYPE,
   isYoutubeLink,
+  isYoutubePlaylistLink,
   parseYoutubeLink,
+  parseYoutubePlaylist,
   youtubeEmbedUrl,
+  youtubePlaylistEmbedUrl,
 } from "@/lib/links";
 import { saveResourceThumbnail } from "@/lib/actions/resources";
 import { resizeThumbnail } from "@/lib/pdf-thumbnail";
@@ -79,16 +83,29 @@ export default function ResourcePreview({
   const isVideo = fileType?.startsWith("video/") ?? false;
   const isPDF = fileType?.includes("pdf") ?? false;
   const isImage = fileType?.includes("image") ?? false;
-  /* Generic external links: a YouTube video embeds in an iframe; any other
-     website has no trustworthy inline renderer (most sites block framing),
-     so it gets a hand-off card instead. */
+  /* Generic external links: a YouTube video (or playlist) embeds in an
+     iframe; any other website has no trustworthy inline renderer (most sites
+     block framing), so it gets a hand-off card instead. */
   const youtube =
     fileType === YOUTUBE_FILE_TYPE || isYoutubeLink(fileUrl)
       ? parseYoutubeLink(fileUrl)
       : null;
+  const playlist =
+    fileType === YOUTUBE_PLAYLIST_FILE_TYPE || isYoutubePlaylistLink(fileUrl)
+      ? parseYoutubePlaylist(fileUrl)
+      : null;
   const isYoutube = Boolean(youtube);
+  const isPlaylist = Boolean(playlist);
   const isWebsite = fileType === WEBSITE_FILE_TYPE;
-  const isPreviewable = isPDF || isImage || isFolder || isVideo || isYoutube;
+  // Host shown on the website hand-off card: the one fact that tells the
+  // visitor where the resource actually lives.
+  let websiteHost: string | null = null;
+  if (isWebsite) {
+    try {
+      websiteHost = new URL(fileUrl).hostname.replace(/^www\./, "");
+    } catch {}
+  }
+  const isPreviewable = isPDF || isImage || isFolder || isVideo || isYoutube || isPlaylist;
   // Folder resources store the folder id in fileKey — but this component
   // doesn't receive it, so re-parse the share URL (same shape the uploader
   // pasted; the server saved the canonical /drive/folders/<id> form).
@@ -132,7 +149,7 @@ export default function ResourcePreview({
       setPdfOpen(true);
       return;
     }
-    if (isFolder || isYoutube) {
+    if (isFolder || isYoutube || isPlaylist) {
       // The inline iframe IS the viewer; on phones the Drive listing / video
       // is cramped inside the stage, so expand = fullscreen iframe when the
       // platform supports it.
@@ -332,6 +349,17 @@ export default function ResourcePreview({
                 loading="lazy"
                 className="h-full w-full border-0 bg-surface"
               />
+            ) : playlist ? (
+              // YouTube playlist: `videoseries` is the embed form of a whole
+              // list — same privacy-enhanced host, so no tracking cookies.
+              <iframe
+                src={youtubePlaylistEmbedUrl(playlist.playlistId)}
+                title={`${title} — YouTube playlist`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                loading="lazy"
+                className="h-full w-full border-0 bg-black"
+              />
             ) : isYoutube && youtube ? (
               // YouTube video: privacy-enhanced embed (youtube-nocookie) so the
               // page itself sets no tracking cookies just by being opened.
@@ -445,9 +473,12 @@ export default function ResourcePreview({
                 <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-ink bg-accent text-accent-contrast">
                   <Globe size={28} strokeWidth={1.75} aria-hidden />
                 </div>
-                <p className="mt-5 text-lg font-bold text-foreground">Hosted on another website</p>
+                <p className="mt-5 text-lg font-bold text-foreground">
+                  {websiteHost ? `Hosted on ${websiteHost}` : "Hosted on another website"}
+                </p>
                 <p className="mt-1.5 max-w-xs text-sm font-medium text-foreground/60">
-                  This resource lives on an external site — open it in a new tab.
+                  This is an external web page, so it opens in a new tab.
+                  Nothing is stored on the site.
                 </p>
                 <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-surface px-4 py-2 text-xs font-bold uppercase tracking-wider text-foreground">
                   Open link
@@ -739,7 +770,7 @@ export function FileGlyph({
       ? Folder
       : fileType === DRIVE_FILE_TYPE
         ? HardDrive
-        : fileType === YOUTUBE_FILE_TYPE
+        : fileType === YOUTUBE_FILE_TYPE || fileType === YOUTUBE_PLAYLIST_FILE_TYPE
           ? Play
           : fileType === WEBSITE_FILE_TYPE
             ? Globe
